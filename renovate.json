@@ -108,6 +108,16 @@
       "allowedVersions": "/^1\\.37\\./"
     },
     {
+      "description": "Traefik chart 43+ runs Proxy 3.8, which needs Gateway API v1.7.0 CRDs; the cluster has v1.5.1 (checked 2026-12-14) and the Gateway API CRDs are out of scope for Renovate. Lift this cap only after the CRDs are upgraded, and move the matching assertion in tests/renovate/coverage-test.sh.",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "traefik"
+      ],
+      "allowedVersions": "<43.0.0"
+    },
+    {
       "description": "home-operations *arr tags don't mark pre-releases. Each image is capped below the newest line that has only pre-releases upstream (checked 2026-12-13: sonarr 5, radarr 7.1, prowlarr 3.2, lidarr 3.2 and 4). Caps hide versions completely, so re-check them monthly (docs/dependency-updates.md) and move a cap together with tests/renovate/coverage-test.sh.",
       "matchPackageNames": [
         "/^ghcr\\.io/home-operations/(sonarr|radarr|prowlarr|lidarr)$/"
