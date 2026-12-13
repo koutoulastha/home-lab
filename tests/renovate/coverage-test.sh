@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Runs Renovate locally (lookup-only dry run, nothing is pushed) against this
+# checkout with the repo's renovate.json, and asserts:
+#   1. coverage: every line of expected-deps.txt is detected and looked up
+#   2. no proposed update onto a known pre-release *arr line
+#   3. no proposed major for the Immich Postgres image (cloudnative-vectorchord)
+#   4. nothing detected under old/ or apps/helm-webapp/
+#
+# Run from the repo root inside devbox (nodejs, jq):
+#   devbox run -- bash tests/renovate/coverage-test.sh
+# Set COVERAGE_OUT=<dir> to keep report.json and renovate.log.
+set -euo pipefail
+
+# Pinned exactly so local runs match the config validator (see docs/dependency-updates.md).
+RENOVATE_VERSION=45.32.2
+
+ROOT=$(git rev-parse --show-toplevel)
+HERE="$ROOT/tests/renovate"
+cd "$ROOT"
+if [[ -z "${COVERAGE_OUT:-}" ]]; then
+  COVERAGE_OUT=$(mktemp -d)
+  trap 'rm -rf "$COVERAGE_OUT"' EXIT
+fi
+REPORT="$COVERAGE_OUT/report.json"
+LOG="$COVERAGE_OUT/renovate.log"
+FAILS=0
+
+ok()   { echo "ok    $*"; }
+fail() { echo "FAIL  $*"; FAILS=$((FAILS + 1)); }
+
+# Unauthenticated github.com lookups hit the rate limit quickly.
+if [[ -z "${GITHUB_COM_TOKEN:-}" ]] && command -v gh >/dev/null && gh auth token >/dev/null 2>&1; then
+  GITHUB_COM_TOKEN=$(gh auth token)
+  export GITHUB_COM_TOKEN
+fi
+
+unset RENOVATE_CONFIG_FILE
+echo "running renovate@$RENOVATE_VERSION (log: $LOG)"
+if ! LOG_LEVEL=${LOG_LEVEL:-info} npx --yes "renovate@$RENOVATE_VERSION" \
+    --platform=local --dry-run=lookup \
+    --report-type=file --report-path="$REPORT" >"$LOG" 2>&1; then
+  echo "FAIL  renovate exited non-zero; last log lines:"
+  tail -n 30 "$LOG"
+  exit 1
+fi
+if ! jq -e '.repositories | length > 0' "$REPORT" >/dev/null 2>&1; then
+  echo "FAIL  no usable report at $REPORT; last log lines:"
+  tail -n 30 "$LOG"
+  exit 1
+fi
+
+# One TSV row per detected dependency:
+#   file  depName  packageName  currentValue  skipReason  updates(newVersion:updateType,...)
+# (empty fields are "-")
+DEPS="$COVERAGE_OUT/deps.tsv"
+jq -r '
+  .repositories[].packageFiles // {} | to_entries[] | .value[]
+  | .packageFile as $f | (.deps // [])[]
+  | [$f, .depName, .packageName, .currentValue, .skipReason,
+     ([(.updates // [])[] | "\(.newVersion // ""):\(.updateType // "")"] | join(","))]
+  # Empty fields become "-": bash `read` with a tab IFS merges empty columns.
+  | map(if . == null or . == "" then "-" else . end)
+  | @tsv' "$REPORT" >"$DEPS"
+echo "renovate detected $(wc -l <"$DEPS") dependencies"
+
+# name_matches <want> <depName> <packageName>
+name_matches() {
+  local want=$1 n
+  shift
+  for n in "$@"; do
+    [[ -n "$n" && ( "$n" == "$want" || "$n" == */"$want" ) ]] && return 0
+  done
+  return 1
+}
+
+# --- 1. coverage -------------------------------------------------------------
+while read -r want file; do
+  [[ -z "$want" || "$want" == \#* ]] && continue
+  found="" skipped=""
+  while IFS=$'\t' read -r f dep pkg cur skip _; do
+    [[ "$f" == "$file" ]] || continue
+    name_matches "$want" "$dep" "$pkg" || continue
+    if [[ "$skip" == "-" ]]; then found="$cur"; break; fi
+    skipped="$skip"
+  done <"$DEPS"
+  if [[ -n "$found" ]]; then
+    ok "coverage: $want in $file ($found)"
+  elif [[ -n "$skipped" ]]; then
+    fail "coverage: $want in $file is detected but skipped ($skipped)"
+  else
+    fail "coverage: $want in $file not detected"
+  fi
+done <"$HERE/expected-deps.txt"
+
+# --- 2. no pre-release *arr lines ---------------------------------------------
+# Dated fixture (2026-11-09): these lines are pre-release upstream although the
+# home-operations tags don't say so. When upstream promotes one to stable, move
+# its prefix here and the cap in renovate.json together.
+PRERELEASE_LINES=(
+  "ghcr.io/home-operations/sonarr 5."
+  "ghcr.io/home-operations/radarr 7."
+  "ghcr.io/home-operations/prowlarr 3."
+  "ghcr.io/home-operations/lidarr 3.2"
+)
+for entry in "${PRERELEASE_LINES[@]}"; do
+  read -r image prefix <<<"$entry"
+  bad=$(awk -F'\t' -v img="$image" -v p="$prefix" '
+    ($2 == img || $3 == img) {
+      n = split($6, u, ",")
+      for (i = 1; i <= n; i++) { split(u[i], kv, ":"); if (index(kv[1], p) == 1) print $1 " -> " kv[1] }
+    }' "$DEPS")
+  if [[ -n "$bad" ]]; then fail "pre-release: $image proposes $prefix*: $bad"; else ok "pre-release: no $image $prefix* update"; fi
+done
+
+# --- 3. blocked majors ---------------------------------------------------------
+VC=ghcr.io/tensorchord/cloudnative-vectorchord
+bad=$(awk -F'\t' -v img="$VC" '
+  ($2 == img || $3 == img) {
+    n = split($6, u, ",")
+    for (i = 1; i <= n; i++) { split(u[i], kv, ":"); if (kv[2] == "major") print $1 " -> " kv[1] }
+  }' "$DEPS")
+if [[ -n "$bad" ]]; then fail "blocked major: $VC proposes $bad"; else ok "blocked major: no $VC major update"; fi
+
+# --- 4. nothing from old/ or helm-webapp ----------------------------------------
+bad=$(awk -F'\t' '$1 ~ /^old\// || $1 ~ /^apps\/helm-webapp\// || $2 ~ /mywebapp/ { print $1 " " $2 }' "$DEPS")
+if [[ -n "$bad" ]]; then fail "excluded paths: $bad"; else ok "excluded paths: nothing from old/ or helm-webapp"; fi
+
+if (( FAILS > 0 )); then
+  echo "$FAILS assertion(s) failed"
+  exit 1
+fi
+echo "all assertions passed"
