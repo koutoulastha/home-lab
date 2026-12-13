@@ -46,7 +46,14 @@ unset RENOVATE_CONFIG_FILE
 # renovate config file found" right after finding renovate.json, then runs with
 # defaults. That can only cause a spurious FAIL, never a false pass, but retry it
 # rather than report noise. Debug level is needed to see that line.
+# COVERAGE_REPORT=<report.json> checks an existing report instead of running
+# Renovate (fast; for testing this script itself).
+if [[ -n "${COVERAGE_REPORT:-}" ]]; then
+  cp "$COVERAGE_REPORT" "$REPORT"
+  : >"$LOG"
+fi
 for attempt in 1 2 3; do
+  [[ -n "${COVERAGE_REPORT:-}" ]] && break
   echo "running renovate@$RENOVATE_VERSION, attempt $attempt (log: $LOG)"
   if ! LOG_LEVEL=${LOG_LEVEL:-debug} npx --yes "renovate@$RENOVATE_VERSION" \
       --platform=local --dry-run=lookup \
@@ -72,14 +79,16 @@ if ! jq -e '.repositories | length > 0' "$REPORT" >/dev/null 2>&1; then
 fi
 
 # One TSV row per detected dependency:
-#   file  depName  packageName  currentValue  skipReason  updates(newVersion:updateType,...)
+#   file  depName  packageName  currentValue  skipReason  updates(newVersion:updateType,...)  warnings
+# A failed lookup (rate limit, registry error) sets warnings, not skipReason.
 # (empty fields are "-")
 DEPS="$COVERAGE_OUT/deps.tsv"
 jq -r '
   .repositories[].packageFiles // {} | to_entries[] | .value[]
   | .packageFile as $f | (.deps // [])[]
   | [$f, .depName, .packageName, .currentValue, .skipReason,
-     ([(.updates // [])[] | "\(.newVersion // ""):\(.updateType // "")"] | join(","))]
+     ([(.updates // [])[] | "\(.newVersion // ""):\(.updateType // "")"] | join(",")),
+     ((.warnings // []) | length | tostring)]
   # Empty fields become "-": bash `read` with a tab IFS merges empty columns.
   | map(if . == null or . == "" then "-" else . end)
   | @tsv' "$REPORT" >"$DEPS"
@@ -98,15 +107,18 @@ name_matches() {
 # --- 1. coverage -------------------------------------------------------------
 while read -r want file; do
   [[ -z "$want" || "$want" == \#* ]] && continue
-  found="" skipped=""
-  while IFS=$'\t' read -r f dep pkg cur skip _; do
+  found="" skipped="" failed=""
+  while IFS=$'\t' read -r f dep pkg cur skip _ warn; do
     [[ "$f" == "$file" ]] || continue
     name_matches "$want" "$dep" "$pkg" || continue
-    if [[ "$skip" == "-" ]]; then found="$cur"; break; fi
-    skipped="$skip"
+    if [[ "$skip" != "-" ]]; then skipped="$skip"; continue; fi
+    if [[ "$warn" != "0" ]]; then failed="$warn"; continue; fi
+    found="$cur"; break
   done <"$DEPS"
   if [[ -n "$found" ]]; then
     ok "coverage: $want in $file ($found)"
+  elif [[ -n "$failed" ]]; then
+    fail "coverage: $want in $file is detected but its lookup failed ($failed warning(s); see renovate.log)"
   elif [[ -n "$skipped" ]]; then
     fail "coverage: $want in $file is detected but skipped ($skipped)"
   else
@@ -115,14 +127,16 @@ while read -r want file; do
 done <"$HERE/expected-deps.txt"
 
 # --- 2. no pre-release *arr lines ---------------------------------------------
-# Dated fixture (2026-11-09): these lines are pre-release upstream although the
-# home-operations tags don't say so. When upstream promotes one to stable, move
-# its prefix here and the cap in renovate.json together.
+# Dated fixture (checked 2026-12-13 against GitHub releases): these lines have
+# only pre-releases upstream, although the home-operations tags don't say so.
+# When upstream promotes one to stable, move its prefix here and the cap in
+# renovate.json together.
 PRERELEASE_LINES=(
   "ghcr.io/home-operations/sonarr 5."
-  "ghcr.io/home-operations/radarr 7."
-  "ghcr.io/home-operations/prowlarr 3."
+  "ghcr.io/home-operations/radarr 7.1"
+  "ghcr.io/home-operations/prowlarr 3.2"
   "ghcr.io/home-operations/lidarr 3.2"
+  "ghcr.io/home-operations/lidarr 4."
 )
 for entry in "${PRERELEASE_LINES[@]}"; do
   read -r image prefix <<<"$entry"

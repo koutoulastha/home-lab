@@ -108,7 +108,7 @@
       "allowedVersions": "/^1\\.37\\./"
     },
     {
-      "description": "home-operations *arr tags don't mark pre-releases. Cap below the line that is pre-release upstream (as of 2026-11-09); move the cap and tests/renovate/coverage-test.sh together when upstream makes it stable.",
+      "description": "home-operations *arr tags don't mark pre-releases. Each image is capped below the newest line that has only pre-releases upstream (checked 2026-12-13: sonarr 5, radarr 7.1, prowlarr 3.2, lidarr 3.2 and 4). Caps hide versions completely, so re-check them monthly (docs/dependency-updates.md) and move a cap together with tests/renovate/coverage-test.sh.",
       "matchPackageNames": [
         "/^ghcr\\.io/home-operations/(sonarr|radarr|prowlarr|lidarr)$/"
       ],
@@ -132,7 +132,7 @@
       "matchPackageNames": [
         "ghcr.io/home-operations/radarr"
       ],
-      "allowedVersions": "/^[0-6]\\./",
+      "allowedVersions": "/^([0-6]\\.|7\\.0\\.)/",
       "prBodyNotes": [
         "Upstream releases: https://github.com/Radarr/Radarr/releases"
       ]
@@ -141,7 +141,7 @@
       "matchPackageNames": [
         "ghcr.io/home-operations/prowlarr"
       ],
-      "allowedVersions": "/^[0-2]\\./",
+      "allowedVersions": "/^([0-2]\\.|3\\.[01]\\.)/",
       "prBodyNotes": [
         "Upstream releases: https://github.com/Prowlarr/Prowlarr/releases"
       ]

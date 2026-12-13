@@ -16,7 +16,8 @@
     "kubelogin-oidc@latest",
     "kubeseal@latest",
     "mkpasswd@latest",
-    "nodejs@24"
+    "nodejs@24",
+    "postgresql@17"
   ],
   "shell": {
     "init_hook": [

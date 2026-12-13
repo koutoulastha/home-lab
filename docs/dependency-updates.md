@@ -43,16 +43,28 @@ home-operations publishes tags for upstream pre-releases without marking them,
 so Renovate can't tell them apart. Two things guard against that:
 
 1. **Caps** in `renovate.json` (`allowedVersions`) hold each image below the
-   line that was pre-release upstream on 2026-11-09: sonarr <5, radarr <7,
-   prowlarr <3, lidarr <3.2. Lidarr 4.x is also blocked by its cap.
-2. **Your review.** A pre-release inside an allowed line (e.g. a 4.0.21 preview
-   of Sonarr) still gets proposed. The PR body links the upstream releases page:
-   check the version there before merging.
+   newest line that has only pre-releases upstream. As checked on 2026-12-13:
+   sonarr <5, radarr ≤7.0, prowlarr ≤3.1, lidarr <3.2 (3.2 and 4.0 are both
+   pre-release).
+2. **Your review.** Upstream also ships pre-release builds *inside* stable lines
+   (Radarr 7.0.3.10912 was a pre-release, 7.0.3.10918 stable), and those still
+   get proposed. The PR body links the upstream releases page: check the exact
+   version there before merging.
 
-When upstream makes a capped line stable (e.g. Sonarr 5 is released), move the
-cap in `renovate.json` **and** the matching line in
-`tests/renovate/coverage-test.sh` (`PRERELEASE_LINES`) in the same PR, then run
-the coverage test.
+**Caps hide versions completely:** a capped version never shows up on the
+Dependency Dashboard. So once a month, compare upstream's latest stable with the caps:
+
+```bash
+for r in Sonarr/Sonarr Radarr/Radarr Prowlarr/Prowlarr Lidarr/Lidarr; do
+  printf '%-18s latest stable: %s\n' "$r" "$(gh api "repos/$r/releases/latest" -q .tag_name)"
+done
+grep '"allowedVersions"' renovate.json
+```
+
+If a latest stable is above its cap, move the cap in `renovate.json` **and** the
+matching line in `tests/renovate/coverage-test.sh` (`PRERELEASE_LINES`) in the
+same PR, then run the coverage test. Check that home-operations actually
+published that build: Lidarr 3.1.6.5079 was stable upstream but never published there.
 
 ## Other caps
 
