@@ -34,13 +34,35 @@ if [[ -z "${GITHUB_COM_TOKEN:-}" ]] && command -v gh >/dev/null && gh auth token
   export GITHUB_COM_TOKEN
 fi
 
+# The local platform only sees files git tracks: an untracked renovate.json is
+# silently ignored and the run falls back to Renovate's defaults.
+if [[ -e renovate.json ]] && ! git ls-files --error-unmatch renovate.json >/dev/null 2>&1; then
+  echo "FAIL  renovate.json is untracked; Renovate would ignore it (git add it first)"
+  exit 1
+fi
+
 unset RENOVATE_CONFIG_FILE
-echo "running renovate@$RENOVATE_VERSION (log: $LOG)"
-if ! LOG_LEVEL=${LOG_LEVEL:-info} npx --yes "renovate@$RENOVATE_VERSION" \
-    --platform=local --dry-run=lookup \
-    --report-type=file --report-path="$REPORT" >"$LOG" 2>&1; then
-  echo "FAIL  renovate exited non-zero; last log lines:"
-  tail -n 30 "$LOG"
+# Renovate 45's local platform intermittently (~1 run in 5 here) logs "No
+# renovate config file found" right after finding renovate.json, then runs with
+# defaults. That can only cause a spurious FAIL, never a false pass, but retry it
+# rather than report noise. Debug level is needed to see that line.
+for attempt in 1 2 3; do
+  echo "running renovate@$RENOVATE_VERSION, attempt $attempt (log: $LOG)"
+  if ! LOG_LEVEL=${LOG_LEVEL:-debug} npx --yes "renovate@$RENOVATE_VERSION" \
+      --platform=local --dry-run=lookup \
+      --report-type=file --report-path="$REPORT" >"$LOG" 2>&1; then
+    echo "FAIL  renovate exited non-zero; last log lines:"
+    tail -n 30 "$LOG"
+    exit 1
+  fi
+  if [[ -e renovate.json ]] && grep -q 'No renovate config file found' "$LOG"; then
+    echo "      renovate missed renovate.json on this run (known local-platform flake), retrying"
+    continue
+  fi
+  break
+done
+if [[ -e renovate.json ]] && grep -q 'No renovate config file found' "$LOG"; then
+  echo "FAIL  renovate ignored renovate.json on 3 attempts; see $LOG"
   exit 1
 fi
 if ! jq -e '.repositories | length > 0' "$REPORT" >/dev/null 2>&1; then

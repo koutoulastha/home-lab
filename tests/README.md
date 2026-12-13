@@ -58,6 +58,11 @@ or opened) with the repo's `renovate.json`, then checks the report:
 3. **Blocked majors:** no major update for `cloudnative-vectorchord` (Immich's Postgres).
 4. **Exclusions:** nothing detected under `old/` or `apps/helm-webapp/`.
 
+Renovate's local mode only sees files git tracks, so `git add` a changed or
+new `renovate.json` first. The test refuses an untracked one. Renovate
+occasionally misses the config on a run (it logs "No renovate config file
+found"). The test detects that and retries, up to 3 times.
+
 Prints `ok`/`FAIL` per assertion and exits 1 on any failure. Needs network
 access; it takes a few minutes. It uses `gh auth token` as `GITHUB_COM_TOKEN`
 when available, to avoid GitHub rate limits. Set `COVERAGE_OUT=<dir>` to keep

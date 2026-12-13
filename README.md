@@ -85,3 +85,5 @@ No plaintext secrets in git. Credentials are encrypted with **sealed-secrets** a
 ## Tooling
 
 `devbox shell` provides kubectl, kubeseal, opentofu, talosctl, and kubelogin-oidc, and exports `KUBECONFIG` / `TALOSCONFIG`.
+
+**Updates:** Renovate opens a PR for every chart and image update, on weekends. Merging one deploys it. Read [docs/dependency-updates.md](docs/dependency-updates.md) before merging one.

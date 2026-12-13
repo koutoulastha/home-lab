@@ -172,10 +172,18 @@ that's what you want. Keep the dump if you want a longer way back.
 ```bash
 PRIMARY=$(kubectl -n immich get cluster immich-db -o jsonpath='{.status.currentPrimary}')
 kubectl -n immich exec "$PRIMARY" -c postgres -- pg_dump -Fc -d immich > ~/immich-db-<YYYYMMDD>.dump
-ls -lh ~/immich-db-<YYYYMMDD>.dump                               # non-zero, plausible size (tens-hundreds of MB)
-kubectl -n immich exec -i "$PRIMARY" -c postgres -- pg_restore --list < ~/immich-db-<YYYYMMDD>.dump | grep -c 'TABLE DATA'
-#   expect a number > 0 and no error. pg_restore can read the whole archive.
+wc -c < ~/immich-db-<YYYYMMDD>.dump                              # local size in bytes
+kubectl -n immich exec "$PRIMARY" -c postgres -- sh -c 'pg_dump -Fc -d immich | wc -c'
+#   expect the SAME byte count: the download is complete, not truncated
+kubectl -n immich exec "$PRIMARY" -c postgres -- sh -c 'pg_dump -Fc -d immich | pg_restore -f /dev/null; echo rc=$?'
+#   expect rc=0 and no errors: the whole archive restores
 ```
+
+Don't verify with `pg_restore --list < dump` over `kubectl exec -i`. Streaming
+the file through exec's stdin can fail with a websocket EOF, and `--list` only
+reads the table of contents at the start, so a truncated dump still passes. If
+the database changes between the two dumps, the byte counts can differ by a
+little: take both dumps again, back to back.
 
 **Do not merge the bump until both checks pass.**
 
