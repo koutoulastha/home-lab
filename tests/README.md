@@ -39,3 +39,34 @@ exactly the repo's `application*.yaml` files (evaluated the way ArgoCD does,
 with `*` spanning `/`), never itself or `old/`. Also checks that every selected file
 holds only `Application` documents, and that the sync policy is `prune: false`,
 `selfHeal: true`. Run it when you add, rename or move an Application file.
+
+## `renovate/coverage-test.sh`: what Renovate tracks
+
+```bash
+devbox run -- bash tests/renovate/coverage-test.sh
+```
+
+Runs Renovate locally (`--platform=local --dry-run=lookup`: nothing is pushed
+or opened) with the repo's `renovate.json`, then checks the report:
+
+1. **Coverage:** every `<depName> <file>` line of `tests/renovate/expected-deps.txt`
+   is detected in that file and looked up successfully (no `skipReason`, no lookup warnings).
+2. **No pre-releases:** no update onto a known pre-release *arr line (sonarr 5,
+   radarr 7.1, prowlarr 3.2, lidarr 3.2 and 4 as of 2026-12-13). This list is a dated
+   fixture: when upstream makes a line stable, update it together with the cap
+   in `renovate.json`.
+3. **Blocked majors:** no major update for `cloudnative-vectorchord` (Immich's Postgres).
+4. **Exclusions:** nothing detected under `old/` or `apps/helm-webapp/`.
+
+Renovate's local mode only sees files git tracks, so `git add` a changed or
+new `renovate.json` first. The test refuses an untracked one. Renovate
+occasionally misses the config on a run (it logs "No renovate config file
+found"). The test detects that and retries, up to 3 times.
+
+Prints `ok`/`FAIL` per assertion and exits 1 on any failure. Needs network
+access; it takes a few minutes. It uses `gh auth token` as `GITHUB_COM_TOKEN`
+when available, to avoid GitHub rate limits. Set `COVERAGE_OUT=<dir>` to keep
+`report.json`, `renovate.log` and the flattened `deps.tsv`.
+`COVERAGE_REPORT=<report.json>` re-checks a saved report without running
+Renovate, which is useful when changing the test itself. When you pin a new
+chart or image, add its line to `expected-deps.txt`.

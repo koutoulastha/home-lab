@@ -15,7 +15,9 @@
     "opentofu@latest",
     "kubelogin-oidc@latest",
     "kubeseal@latest",
-    "mkpasswd@latest"
+    "mkpasswd@latest",
+    "nodejs@24",
+    "postgresql@17"
   ],
   "shell": {
     "init_hook": [

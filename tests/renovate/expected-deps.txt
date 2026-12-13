@@ -1,0 +1,53 @@
+# Every dependency Renovate must track: `<depName> <file>`, one per line.
+# A line is satisfied when Renovate reports a dependency in <file> whose
+# depName or packageName equals <depName> or ends with "/<depName>", and that
+# it can look up (no skipReason). Charts use the chart name; images use the
+# repository. Add a line whenever a new chart or image is pinned in the repo.
+
+# ArgoCD Application charts
+kube-prometheus-stack infrastructure/monitoring/kube-prometheus-stack/application.yaml
+traefik infrastructure/networking/traefik/application.yaml
+cert-manager infrastructure/cert-manager/application.yaml
+sealed-secrets infrastructure/sealed-secrets/application.yaml
+snapshot-controller infrastructure/storage/snapshot-controller/application.yaml
+democratic-csi infrastructure/storage/democratic-csi/iscsi/application.yaml
+democratic-csi infrastructure/storage/democratic-csi/nfs/application.yaml
+cloudnative-pg infrastructure/database/cloudnative-pg/application.yaml
+loki infrastructure/monitoring/loki/application.yaml
+prometheus-blackbox-exporter infrastructure/monitoring/blackbox-exporter/application.yaml
+alloy infrastructure/monitoring/alloy/application.yaml
+alloy infrastructure/monitoring/alloy-events/application.yaml
+alloy infrastructure/monitoring/alloy-syslog/application.yaml
+alloy infrastructure/monitoring/alloy-talos/application.yaml
+immich apps/immich/application.yaml
+newt apps/pangolin-newt/application.yaml
+app-template apps/media/flaresolverr/application.yaml
+app-template apps/media/jellyfin/application.yaml
+app-template apps/media/lidarr/application.yaml
+app-template apps/media/navidrome/application.yaml
+app-template apps/media/prowlarr/application.yaml
+app-template apps/media/qbittorrent/application.yaml
+app-template apps/media/radarr/application.yaml
+app-template apps/media/sonarr/application.yaml
+
+# Images in Helm values
+ghcr.io/immich-app/immich-server apps/immich/values.yaml
+ghcr.io/flaresolverr/flaresolverr apps/media/flaresolverr/values.yaml
+ghcr.io/jellyfin/jellyfin apps/media/jellyfin/values.yaml
+ghcr.io/home-operations/lidarr apps/media/lidarr/values.yaml
+ghcr.io/navidrome/navidrome apps/media/navidrome/values.yaml
+ghcr.io/home-operations/prowlarr apps/media/prowlarr/values.yaml
+ghcr.io/home-operations/qbittorrent apps/media/qbittorrent/values.yaml
+ghcr.io/qdm12/gluetun apps/media/qbittorrent/values.yaml
+ghcr.io/home-operations/radarr apps/media/radarr/values.yaml
+ghcr.io/home-operations/sonarr apps/media/sonarr/values.yaml
+
+# Images in plain manifests
+ghcr.io/tensorchord/cloudnative-vectorchord apps/immich/db/cluster.yaml
+alpine/kubectl apps/immich/db/backup-prune-cronjob.yaml
+openspeedtest/latest apps/openspeedtest/deployment.yaml
+prompve/prometheus-pve-exporter infrastructure/monitoring/pve-exporter/deployment.yaml
+ghcr.io/unknowlars/truenas-scale-api-prometheus-exporter infrastructure/monitoring/truenas-exporter/deployment.yaml
+busybox infrastructure/storage/democratic-csi/tests/iscsi-rwo-reader.yaml
+busybox infrastructure/storage/democratic-csi/tests/iscsi-rwo-writer.yaml
+busybox infrastructure/storage/democratic-csi/tests/nfs-rwx-test.yaml

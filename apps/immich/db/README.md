@@ -173,9 +173,18 @@ that's what you want. Keep the dump if you want a longer way back.
 PRIMARY=$(kubectl -n immich get cluster immich-db -o jsonpath='{.status.currentPrimary}')
 kubectl -n immich exec "$PRIMARY" -c postgres -- pg_dump -Fc -d immich > ~/immich-db-<YYYYMMDD>.dump
 ls -lh ~/immich-db-<YYYYMMDD>.dump                               # non-zero, plausible size (tens-hundreds of MB)
-kubectl -n immich exec -i "$PRIMARY" -c postgres -- pg_restore --list < ~/immich-db-<YYYYMMDD>.dump | grep -c 'TABLE DATA'
-#   expect a number > 0 and no error. pg_restore can read the whole archive.
+devbox run -- pg_restore -f /dev/null ~/immich-db-<YYYYMMDD>.dump && echo DUMP OK
+#   expect "DUMP OK" and no errors: the whole archive you're keeping reads and restores
+devbox run -- pg_restore -l ~/immich-db-<YYYYMMDD>.dump | grep -c 'TABLE DATA'
+#   expect a number > 0 (66 on 2026-11-15)
 ```
+
+This checks the file you keep, locally, with devbox's Postgres 17 client (it
+connects to nothing). Don't use `pg_restore --list` alone, and don't stream the
+dump over `kubectl exec -i`. `--list` only reads the table of contents at the
+start, so a truncated dump still passes (verified: a dump cut to 20 MB still
+listed all 66 tables, while `-f /dev/null` failed with "end of file").
+Streaming through exec's stdin can also fail with a websocket EOF.
 
 **Do not merge the bump until both checks pass.**
 

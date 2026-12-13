@@ -1,0 +1,179 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Runbook: docs/dependency-updates.md. Check changes with tests/renovate/coverage-test.sh.",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Athens",
+  "schedule": [
+    "* * * * 0,6"
+  ],
+  "ignorePaths": [
+    "old/**"
+  ],
+  "argocd": {
+    "managerFilePatterns": [
+      "/^(apps|infrastructure)/.+/application[^/]*\\.ya?ml$/"
+    ]
+  },
+  "helm-values": {
+    "managerFilePatterns": [
+      "/^(apps|infrastructure)/.+/values[^/]*\\.ya?ml$/"
+    ]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^(apps|infrastructure)/.+\\.ya?ml$/"
+    ]
+  },
+  "devbox": {
+    "enabled": false
+  },
+  "customManagers": [
+    {
+      "description": "Immich: the chart's image has only a tag here (repository comes from the chart). One tag drives server and machine-learning, so one dependency covers both.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^apps/immich/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "\\btag:\\s*(?<currentValue>v\\d+\\.\\d+\\.\\d+)\\s"
+      ],
+      "depNameTemplate": "ghcr.io/immich-app/immich-server",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Immich Postgres (CNPG imageName). Tags are <pg major>.<pg minor>-<vectorchord x.y.z>: Postgres major = major, Postgres minor = minor, vectorchord version = patch/build/revision. Postgres majors are disabled below.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^apps/immich/db/cluster\\.yaml$/"
+      ],
+      "matchStrings": [
+        "imageName:\\s*(?<depName>[^:\\s]+):(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Major updates stand out.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "addLabels": [
+        "major"
+      ]
+    },
+    {
+      "description": "One PR for app-template across all media apps.",
+      "matchPackageNames": [
+        "app-template",
+        "/(^|/)app-template$/"
+      ],
+      "groupName": "app-template"
+    },
+    {
+      "description": "One PR for the alloy chart across its four Applications.",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "alloy"
+      ],
+      "groupName": "alloy"
+    },
+    {
+      "description": "Immich Postgres: stay on Postgres 17 (a major needs a dump/restore; raise the 17 only as a planned migration). Immich accepts VectorChord >=0.3 <2 (server/src/constants.ts); raise that cap only when an Immich release says so.",
+      "matchPackageNames": [
+        "ghcr.io/tensorchord/cloudnative-vectorchord"
+      ],
+      "allowedVersions": "/^17\\.\\d+-[01]\\.\\d+\\.\\d+$/"
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/tensorchord/cloudnative-vectorchord"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The cluster runs Kubernetes 1.37 (tests/README.md); kubectl stays on the cluster's minor. Move this when the cluster is upgraded.",
+      "matchPackageNames": [
+        "/(^|/)alpine/kubectl$/"
+      ],
+      "allowedVersions": "/^1\\.37\\./"
+    },
+    {
+      "description": "home-operations *arr tags don't mark pre-releases. Each image is capped below the newest line that has only pre-releases upstream (checked 2026-12-13: sonarr 5, radarr 7.1, prowlarr 3.2, lidarr 3.2 and 4). Caps hide versions completely, so re-check them monthly (docs/dependency-updates.md) and move a cap together with tests/renovate/coverage-test.sh.",
+      "matchPackageNames": [
+        "/^ghcr\\.io/home-operations/(sonarr|radarr|prowlarr|lidarr)$/"
+      ],
+      "addLabels": [
+        "check-upstream-stable"
+      ],
+      "prBodyNotes": [
+        "home-operations tags don't mark pre-releases: confirm this version is a non-pre-release on GitHub before merging."
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/home-operations/sonarr"
+      ],
+      "allowedVersions": "/^[0-4]\\./",
+      "prBodyNotes": [
+        "Upstream releases: https://github.com/Sonarr/Sonarr/releases"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/home-operations/radarr"
+      ],
+      "allowedVersions": "/^([0-6]\\.|7\\.0\\.)/",
+      "prBodyNotes": [
+        "Upstream releases: https://github.com/Radarr/Radarr/releases"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/home-operations/prowlarr"
+      ],
+      "allowedVersions": "/^([0-2]\\.|3\\.[01]\\.)/",
+      "prBodyNotes": [
+        "Upstream releases: https://github.com/Prowlarr/Prowlarr/releases"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/home-operations/lidarr"
+      ],
+      "allowedVersions": "/^([0-2]\\.|3\\.[01]\\.)/",
+      "prBodyNotes": [
+        "Upstream releases: https://github.com/Lidarr/Lidarr/releases"
+      ]
+    },
+    {
+      "description": "FUTURE: patch auto-merge. To turn it on, change automerge to true here; nothing else. The next rule keeps storage, databases, Immich and the *arr images manual.",
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Never auto-merged, even once patch auto-merge is on.",
+      "matchPackageNames": [
+        "democratic-csi",
+        "snapshot-controller",
+        "cloudnative-pg",
+        "ghcr.io/tensorchord/cloudnative-vectorchord",
+        "ghcr.io/immich-app/immich-server",
+        "immich",
+        "/^ghcr\\.io/home-operations/(sonarr|radarr|prowlarr|lidarr)$/"
+      ],
+      "automerge": false
+    }
+  ]
+}
