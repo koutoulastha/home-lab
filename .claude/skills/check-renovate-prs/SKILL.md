@@ -110,6 +110,9 @@ release note, or repo file):
 
 1. **Blockers**: don't merge, with what would unblock each one.
 2. **Needs care**: restarts, one-way migrations, merge order and batching, backups.
+   Every PR in the runbook's "Storage / database" or "Immich" risk class goes
+   here, even a clean patch, because the runbook requires a backup check
+   before merging it.
 3. **Safe, with small behaviour changes**: one line each. Name overlapping pairs here.
 4. **No breaking changes**: a single list.
 
