@@ -7,7 +7,7 @@
 #
 # KUBE_VERSION: the version recorded in tests/README.md.
 # For each PR, <out-dir>/<pr>/ holds body.md (release notes), pr.diff, the
-# old/ and new/ renders, render.log and diff.txt.
+# old/ and new/ renders, render.log, diff.txt and values-keys.txt.
 #
 # The PR is applied to a copy of the checkout (git apply of `gh pr diff`)
 # instead of fetching its branch, because git over SSH is not available here.
@@ -42,6 +42,9 @@ for pr in "$@"; do
     RENDER_OUT="$d/old" devbox run -q -- bash tests/render-app.sh "${apps[@]}" | sed 's/^/main: /'
     (cd "$copy" && RENDER_OUT="$d/new" devbox run -q -- bash tests/render-app.sh "${apps[@]}") | sed 's/^/PR:   /'
   } > "$d/render.log" 2>&1 || true
+  for app in "${apps[@]}"; do
+    devbox run -q -- python3 "$HERE/values-keys.py" "$ROOT/$app" "$copy/$app" "$ROOT" "$d/body.md"
+  done > "$d/values-keys.txt" 2>&1 || echo "   values-keys.py failed; see $d/values-keys.txt"
   rm -rf "$copy"
 
   echo "== #$pr"
@@ -52,4 +55,7 @@ for pr in "$@"; do
   fi
   python3 "$HERE/manifest-diff.py" "$d/old" "$d/new" > "$d/diff.txt"
   echo "   $(wc -l < "$d/diff.txt") diff lines -> $d/diff.txt"
+  grep -E '^(GONE|NOTES)' "$d/values-keys.txt" | sed 's/^/   /' || echo "   values keys: none removed or deprecated"
+  u=$(grep -c '^UNKNOWN' "$d/values-keys.txt" || true)
+  [[ "$u" == 0 ]] || echo "   $u key(s) in neither version's defaults (not from this bump): see values-keys.txt"
 done

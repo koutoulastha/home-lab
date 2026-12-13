@@ -30,10 +30,24 @@ KUBE_VERSION=v1.37.2 bash .claude/skills/check-renovate-prs/scripts/render-prs.s
 ```
 
 Take `KUBE_VERSION` from `tests/README.md`. For each PR, `<scratch-dir>/<pr>/`
-holds `body.md` (release notes), `pr.diff`, `render.log` and `diff.txt`. In
-`diff.txt`, `IMAGE` lines are image changes, `CRD` lines count changed CRD
-lines, and `CHANGED`/`ADDED`/`REMOVED` lines are everything else, with
-version labels filtered out. Bodies run to 300 KB in total, so grep them and
+holds `body.md` (release notes), `pr.diff`, `render.log`, `diff.txt` and
+`values-keys.txt`. In `diff.txt`, `IMAGE` lines are image changes, `CRD`
+lines count changed CRD lines, and `CHANGED`/`ADDED`/`REMOVED` lines are
+everything else, with version labels filtered out.
+
+`values-keys.txt` compares every key our values files set with the chart's
+defaults in both versions (`scripts/values-keys.py`; subchart and library-chart
+defaults are merged in):
+- `GONE`: the key exists in the old chart and not the new one, so it was renamed or
+  removed. Find the new name in the notes or the new `values.yaml`, and fix
+  our values in the same PR. A render diff misses this when the new default
+  happens to equal our value.
+- `NOTES`: a key we set is named in a deprecation, removal or rename line. Read
+  that line. A deprecated key still works today and breaks on a later bump.
+- `UNKNOWN`: the key is in neither version's defaults. These are usually
+  pass-through config (`grafana.ini`, Loki config, blackbox modules) or keys
+  that are only commented out in the defaults. They don't come from this bump,
+  so mention them only if one looks like a typo. Bodies run to 300 KB in total, so grep them and
 don't read them whole:
 
 ```bash
@@ -45,6 +59,8 @@ grep -inE 'breaking|⚠|upgrade notes|deprecat|removed|no longer|must |requires|
 | Look for | How | Example from this repo |
 |---|---|---|
 | Render fails on the cluster's version/APIs | `render.log` shows `FAIL` | (blocker) |
+| Values key renamed/removed/deprecated | `GONE`/`NOTES` in `values-keys.txt`; schema-validated charts fail the render instead | Traefik 42 moved `additionalServices.<n>.type` under `spec` (render failed) |
+| Changes inside lists and free-form maps | The key check can't see inside them, so grep the notes for the list's name and read every item-field change | newt 1.8 changed `newtInstances[].extraVolumes`, `preferEndpoint` |
 | Required cluster API newer than installed | Upgrade notes saying "install X CRDs vX" → ask for the installed version (commands below) | Traefik chart 43 needs Gateway API v1.7.0, cluster has v1.5.1 → cap |
 | Hidden majors | `IMAGE` lines and `helm.sh/chart` of subcharts in the renders; the chart major may be just a subchart bump, and an app major can hide in a chart minor | kube-prometheus-stack 95 = grafana *chart* 15, Grafana app only 13.3→13.4 |
 | Operator release notes missing from the chart PR | `gh release view <tag> -R <org>/<repo> --json body -q .body` | CNPG chart 0.30 = operator 1.31: one-time rolling restart of every cluster |
@@ -99,7 +115,11 @@ release note, or repo file):
 
 ## Common mistakes
 
-- Trusting a clean render: `ok` only means the templates compile. Read `diff.txt`.
+- Trusting a clean render: `ok` only means the templates compile. Read `diff.txt`
+  and `values-keys.txt`.
+- Treating "no `GONE`" as proof that nothing in the values changed: keys inside
+  lists (`newtInstances[]`) and free-form maps (`additionalServices`,
+  `grafana.ini`) aren't checked.
 - Reading only the chart's notes when the chart wraps an operator or app
   whose own release notes have the breaking changes.
 - Reporting a changed default without checking whether our values override it.
