@@ -157,6 +157,15 @@ bad=$(awk -F'\t' -v img="$VC" '
   }' "$DEPS")
 if [[ -n "$bad" ]]; then fail "blocked major: $VC proposes $bad"; else ok "blocked major: no $VC major update"; fi
 
+# Traefik chart 43+ runs Proxy 3.8, which needs Gateway API v1.7.0 CRDs; the
+# cluster has v1.5.1 (checked 2026-12-14). Move with the cap in renovate.json.
+bad=$(awk -F'\t' '
+  ($2 == "traefik" || $3 == "traefik") {
+    n = split($6, u, ",")
+    for (i = 1; i <= n; i++) { split(u[i], kv, ":"); split(kv[1], v, "."); if (v[1] + 0 >= 43) print $1 " -> " kv[1] }
+  }' "$DEPS")
+if [[ -n "$bad" ]]; then fail "blocked major: traefik proposes 43+: $bad"; else ok "blocked major: no traefik 43+ update"; fi
+
 # --- 4. nothing from old/ or helm-webapp ----------------------------------------
 bad=$(awk -F'\t' '$1 ~ /^old\// || $1 ~ /^apps\/helm-webapp\// || $2 ~ /mywebapp/ { print $1 " " $2 }' "$DEPS")
 if [[ -n "$bad" ]]; then fail "excluded paths: $bad"; else ok "excluded paths: nothing from old/ or helm-webapp"; fi
