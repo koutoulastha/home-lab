@@ -113,6 +113,37 @@ release note, or repo file):
 3. **Safe, with small behaviour changes**: one line each. Name overlapping pairs here.
 4. **No breaking changes**: a single list.
 
+## Last step: ask which safe PRs to merge
+
+After the report, ask with `AskUserQuestion`. **Offer only the PRs from
+groups 3 and 4.** Blockers and "needs care" PRs are never options, even if the
+user says to merge everything; they're merged in their own planned window
+after their gate (backup, maintenance window).
+
+- `multiSelect: true`, one option per PR. The label is `#<n> <package> <old>→<new>`
+  and the description is its one-line verdict from the report.
+- A question holds at most 4 options and a call at most 4 questions, so split
+  the PRs across questions grouped by area (Monitoring, Networking, Media,
+  Storage). If there are more than 16 safe PRs, ask about the rest in a
+  second call.
+- For an overlapping pair (minor + major PR of one package), offer only the one
+  the report recommends, and say in its description that the other gets closed.
+
+Merge exactly the PRs picked, one at a time, with a merge commit (this repo's
+style). Merging deploys, because the ArgoCD root app syncs on merge.
+
+```bash
+gh pr merge <n> --merge
+# if gh fails with the "Projects (classic) is being deprecated" GraphQL error:
+gh api -X PUT repos/koutoulastha/home-lab/pulls/<n>/merge -f merge_method=merge
+```
+
+After each merge, check whether the PRs still to merge now conflict.
+Renovate rebases them on its next run, so don't force them through. Report
+which PRs merged, which didn't and why, and the "After merge" checks from
+`docs/dependency-updates.md` for each one. Give those checks as `kubectl`
+commands for the user to run.
+
 ## Common mistakes
 
 - Trusting a clean render: `ok` only means the templates compile. Read `diff.txt`
