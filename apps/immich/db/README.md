@@ -90,7 +90,7 @@ chosen snapshot, so up to 24h of metadata can be lost.
      namespace: immich
    spec:
      instances: 1
-     imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17.9-1.1.0
+     imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17.11-1.1.1
      postgresql:
        shared_preload_libraries:
          - vchord.so
