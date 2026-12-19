@@ -52,8 +52,8 @@ spec:
     storageClass: truenas-iscsi
 
   # A separate WAL volume keeps WAL churn during the initial library scan from
-  # filling PGDATA, and makes the snapshot backups below self-consistent:
-  # CNPG snapshots storage and walStorage together.
+  # filling PGDATA. Cold snapshot backups (below) capture it together with
+  # storage; online ones do not (CNPG >= 1.31).
   walStorage:
     size: 8Gi
     storageClass: truenas-iscsi
@@ -64,14 +64,14 @@ spec:
       # Defaults to `none`, which leaves VolumeSnapshots behind when their
       # Backup is deleted — the prune CronJob would free nothing.
       snapshotOwnerReference: backup
-      online: true
-      onlineConfiguration:
-        immediateCheckpoint: true
-        # Defaults to true, which waits for a WAL archiver to process the last
-        # segment. There is no WAL archive here, so every backup would hang.
-        # The alternative (online: false) fences the primary — on a
-        # single-instance cluster that is nightly downtime.
-        waitForArchive: false
+      # Cold: CNPG fences the primary, snapshots PGDATA *and* the WAL volume,
+      # then unfences. On this single-instance cluster that is ~1 minute of
+      # Immich DB downtime per backup (02:30 nightly).
+      # Online snapshots are not an option without a WAL archive: since CNPG
+      # 1.31 (#11734) they skip the walStorage volume, and restoring one needs
+      # a WAL archive `source`. There is none here, so online backups taken
+      # 2026-12-18..19 hold only PG_DATA and cannot be restored.
+      online: false
 
   resources:
     requests:
