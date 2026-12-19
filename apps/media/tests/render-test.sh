@@ -104,7 +104,7 @@ test_qbittorrent() {
   eq "CNP: egress only to world"            "$np" '.spec.egress[0].toEntities[0]' "world"
   eq "CNP: egress only UDP 51820"           "$np" '.spec.egress[0].toPorts[0].ports[0].port + "/" + .spec.egress[0].toPorts[0].ports[0].protocol' "51820/UDP"
   eq "CNP: proxy only from prowlarr+flaresolverr" "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8888") | [.fromEndpoints[].matchLabels["app.kubernetes.io/name"]] | sort | join(",")' "flaresolverr,prowlarr"
-  eq "CNP: web UI from the *arrs"           "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8080") | .fromEndpoints[] | select(has("matchExpressions")) | .matchExpressions[0].values | sort | join(",")' "lidarr,radarr,sonarr"
+  eq "CNP: web UI from the *arrs"           "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8080") | .fromEndpoints[] | select(has("matchExpressions")) | .matchExpressions[0].values | sort | join(",")' "lidarr,qbit-manage,radarr,sonarr"
 }
 
 arr_checks() {
@@ -307,6 +307,41 @@ test_janitorr() {
   local np="$MEDIA/janitorr/networkpolicy.yaml"
   eq "janitorr CNP: egress set"    "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "janitorr-stats,jellyfin,kube-dns,radarr,sonarr"
   eq "janitorr CNP: no internet"   "$np" '[.spec.egress[] | select(has("toEntities") or has("toCIDR") or has("toCIDRSet") or has("toFQDNs"))] | length' "0"
+}
+
+test_qbit_manage() {
+  local f; f=$(render qbit-manage)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  local env="$dep | $a | .env[]"
+  local cfg='select(.kind == "ConfigMap") | .data["config.yml"] | from_yaml'
+  local cleanup='.share_limits | to_entries | map(select(.value.cleanup == true))'
+  eq "qbm: Recreate"               "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "qbm: runs as 568"            "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "qbm: no HTTPRoute"           "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "qbm: dry run"                "$f" "$env | select(.name == \"QBT_DRY_RUN\") | .value" "true"
+  eq "qbm: scheduler, not one-shot" "$f" "$env | select(.name == \"QBT_RUN\") | .value" "false"
+  eq "qbm: every 60 min"           "$f" "$env | select(.name == \"QBT_SCHEDULE\") | .value" "60"
+  eq "qbm: commands on"            "$f" "[$env | select(.name == \"QBT_TAG_NOHARDLINKS\" or .name == \"QBT_SHARE_LIMITS\" or .name == \"QBT_REM_ORPHANED\") | .value] | join(\",\")" "true,true,true"
+  eq "qbm: /data is media-data"    "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "qbm: creds from secret"      "$f" "$dep | $a | .envFrom[0].secretRef.name" "qbit-manage-secret"
+  eq "cfg: no commands block (env rules)" "$f" "$cfg | has(\"commands\")" "false"
+  eq "cfg: host"                   "$f" "$cfg | .qbt.host" "qbittorrent:8080"
+  eq "cfg: root dir"               "$f" "$cfg | .directory.root_dir" "/data/torrents"
+  eq "cfg: qBittorrent limits kept" "$f" "$cfg | .settings.disable_qbt_default_share_limits" "false"
+  eq "cfg: noHL categories"        "$f" "$cfg | .nohardlinks | keys | sort | join(\",\")" "movies,tv"
+  contains "cfg: orphan skips incomplete" "$f" "$cfg | .orphaned.exclude_patterns" "/data/torrents/incomplete/**"
+  contains "cfg: orphan skips music"      "$f" "$cfg | .orphaned.exclude_patterns" "/data/torrents/music/**"
+  eq "cfg: recycle bin on"         "$f" "$cfg | .recyclebin.enabled" "true"
+  eq "cfg: recycle 7 days"         "$f" "$cfg | .recyclebin.empty_after_x_days" "7"
+  eq "cfg: only one cleanup group" "$f" "$cfg | $cleanup | length" "1"
+  eq "cfg: cleanup group is noHL"  "$f" "$cfg | $cleanup | .[0].value.include_all_tags | join(\",\")" "noHL"
+  eq "cfg: cleanup group tv+movies" "$f" "$cfg | $cleanup | .[0].value.categories | sort | join(\",\")" "movies,tv"
+  eq "cfg: cleanup after 7 days"   "$f" "$cfg | $cleanup | .[0].value.max_seeding_time" "7d"
+  eq "cfg: no catch-all group"     "$f" "$cfg | .share_limits | to_entries | map(select(.value | has(\"include_all_tags\") | not)) | length" "0"
+  local np="$MEDIA/qbit-manage/networkpolicy.yaml"
+  eq "qbm CNP: egress dns+qbt"     "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,qbittorrent"
+  eq "qbm CNP: qbt port 8080"      "$np" '.spec.egress[] | select(.toEndpoints[0].matchLabels["app.kubernetes.io/name"] == "qbittorrent") | .toPorts[0].ports[0].port' "8080"
 }
 
 test_storage() {
