@@ -57,8 +57,17 @@ prometheus:
     # retentionSize is the backstop and is not optional. Time-based retention
     # alone does not bound disk: a cardinality spike fills the PVC well before
     # 90 days elapse, and a full PVC halts TSDB writes — monitoring dies exactly
-    # when something interesting is happening. 42GB leaves headroom under 50Gi.
-    retentionSize: 42GB
+    # when something interesting is happening.
+    #
+    # Prometheus parses size units as base-2: "55GB" is 55 GiB, not 55e9 bytes.
+    # The old 42GB cap was therefore 42 GiB on a 50Gi PVC (48.9 GiB usable) —
+    # 86% of the filesystem, so every time the TSDB reached its cap it tripped
+    # PersistentVolumeFillingUp (> 85%), and size retention trimmed history to
+    # ~77d instead of 90d. Measured 2026-12-19: ~40 GiB for 77.6d, so 90d needs
+    # ~47 GiB. 55 GiB on a 75Gi PVC (~73 GiB usable) is ~75% of the
+    # filesystem: room for 90d plus growth, and compaction spikes stay under
+    # the 85% alert. Keep retentionSize at or below ~75% of usable capacity.
+    retentionSize: 55GB
 
     # Memory scales with active series, not retention, so 90d does not change
     # this. An unbounded Prometheus is the component most likely to OOM a node.
@@ -73,11 +82,19 @@ prometheus:
       volumeClaimTemplate:
         spec:
           # storageClassName omitted on purpose: truenas-iscsi is the default
-          # class. Thin provisioning means 50Gi costs nothing until written.
+          # class. Thin provisioning means 75Gi costs nothing until written.
+          #
+          # The operator does NOT resize an existing PVC when this changes —
+          # the StatefulSet's volumeClaimTemplate only applies to new PVCs.
+          # Grow the live PVC by patching it directly (truenas-iscsi has
+          # allowVolumeExpansion: true), then keep this value in step:
+          #   kubectl -n monitoring patch pvc \
+          #     prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0 \
+          #     -p '{"spec":{"resources":{"requests":{"storage":"75Gi"}}}}'
           accessModes: ["ReadWriteOnce"]
           resources:
             requests:
-              storage: 50Gi
+              storage: 75Gi
 
 alertmanager:
   alertmanagerSpec:
