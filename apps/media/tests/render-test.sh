@@ -252,6 +252,63 @@ test_bazarr() {
   eq "bazarr CNP: in-cluster egress" "$np" '[.spec.egress[].toEndpoints[]?.matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,radarr,sonarr"
 }
 
+test_janitorr_stats() {
+  local f; f=$(render janitorr-stats)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  eq "jstats: Recreate"            "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "jstats: runs as 568"         "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "jstats: no HTTPRoute"        "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "jstats: Service port"        "$f" 'select(.kind == "Service") | .spec.ports[0].port' "8080"
+  eq "jstats: sqlite on /db"       "$f" "$dep | $a | .env[] | select(.name == \"QUARKUS_DATASOURCE_JDBC_URL\") | .value" "jdbc:sqlite:/db/janitorr-stats.db"
+  eq "jstats: no file log (ro root)" "$f" "$dep | $a | .env[] | select(.name == \"QUARKUS_LOG_FILE_ENABLED\") | .value" "false"
+  eq "jstats: jellyfin url"        "$f" "$dep | $a | .env[] | select(.name == \"JELLYFIN_BASE_URL\") | .value" "http://jellyfin:8096"
+  eq "jstats: api key from secret" "$f" "$dep | $a | .env[] | select(.name == \"JELLYFIN_API_KEY\") | .valueFrom.secretKeyRef.name" "janitorr-secret"
+  eq "jstats: db PVC never pruned" "$f" 'select(.kind == "PersistentVolumeClaim") | .metadata.annotations["argocd.argoproj.io/sync-options"]' "Prune=false,Delete=false"
+  eq "jstats: no media-data"       "$f" "$dep | .spec.template.spec.volumes[] | select(.persistentVolumeClaim.claimName == \"media-data\") | .name" ""
+  local np="$MEDIA/janitorr-stats/networkpolicy.yaml"
+  eq "jstats CNP: ingress only janitorr" "$np" '[.spec.ingress[].fromEndpoints[]?.matchLabels["app.kubernetes.io/name"]] | join(",")' "janitorr"
+  eq "jstats CNP: kubelet probes"  "$np" '.spec.ingress[] | select(has("fromEntities")) | .fromEntities[0]' "host"
+  eq "jstats CNP: egress dns+jellyfin" "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "jellyfin,kube-dns"
+}
+
+test_janitorr() {
+  local f; f=$(render janitorr)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  local cfg='select(.kind == "ConfigMap") | .data["application.yml"] | from_yaml'
+  eq "janitorr: Recreate"          "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "janitorr: runs as 568"       "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "janitorr: no Service"        "$f" 'select(.kind == "Service") | .kind' ""
+  eq "janitorr: no HTTPRoute"      "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "janitorr: /data is media-data" "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "janitorr: config mounted"    "$f" "$dep | $a | .volumeMounts[] | select(.mountPath == \"/config/application.yml\") | .subPath" "application.yml"
+  eq "janitorr: sonarr key reused" "$f" "$dep | $a | .env[] | select(.valueFrom.secretKeyRef.key == \"SONARR__AUTH__APIKEY\") | .valueFrom.secretKeyRef.name" "sonarr-secret"
+  eq "janitorr: radarr key reused" "$f" "$dep | $a | .env[] | select(.valueFrom.secretKeyRef.key == \"RADARR__AUTH__APIKEY\") | .valueFrom.secretKeyRef.name" "radarr-secret"
+  eq "janitorr: jellyfin password" "$f" "$dep | $a | .env[] | select(.name == \"CLIENTS_JELLYFIN_PASSWORD\") | .valueFrom.secretKeyRef.name" "janitorr-secret"
+  eq "cfg: dry-run"                "$f" "$cfg | .application.dry-run" "true"
+  eq "cfg: keep ongoing shows"     "$f" "$cfg | .clients.sonarr.delete-empty-shows" "false"
+  eq "cfg: favourites protect"     "$f" "$cfg | .clients.jellyfin.exclude-favorited" "true"
+  eq "cfg: jellyfin user"          "$f" "$cfg | .clients.jellyfin.username" "janitorr"
+  eq "cfg: no secrets in file"     "$f" "$cfg | .clients | map(select(has(\"api-key\") or has(\"password\"))) | length" "0"
+  eq "cfg: leaving soon 14d"       "$f" "$cfg | .application.leaving-soon" "14d"
+  eq "cfg: leaving-soon dir"       "$f" "$cfg | .file-system.leaving-soon-dir" "/data/media/leaving-soon"
+  eq "cfg: jellyfin sees same dir" "$f" "$cfg | .file-system.media-server-leaving-soon-dir" "/data/media/leaving-soon"
+  eq "cfg: free space on /data"    "$f" "$cfg | .file-system.free-space-check-dir" "/data"
+  eq "cfg: keep tag"               "$f" "$cfg | .application.exclusion-tags | join(\",\")" "janitorr_keep"
+  eq "cfg: no file log (ro root)"  "$f" "$cfg | .logging | has(\"file\")" "false"
+  eq "cfg: movie expirations"      "$f" "$cfg | .application.media-deletion.movie-expiration | to_entries | map((.key | tostring) + \"=\" + .value) | join(\",\")" "5=15d,10=30d,20=60d,100=90d"
+  eq "cfg: season expirations"     "$f" "$cfg | .application.media-deletion.season-expiration | to_entries | map((.key | tostring) + \"=\" + .value) | join(\",\")" "5=15d,10=30d,20=60d,100=120d"
+  eq "cfg: tag deletion off"       "$f" "$cfg | .application.tag-based-deletion.enabled" "false"
+  eq "cfg: episode deletion off"   "$f" "$cfg | .application.episode-deletion.enabled" "false"
+  eq "cfg: janitorr-stats on"      "$f" "$cfg | .clients.janitorr-stats.enabled" "true"
+  eq "cfg: jellystat off"          "$f" "$cfg | .clients.jellystat.enabled" "false"
+  eq "cfg: jellyseerr off"         "$f" "$cfg | .clients.jellyseerr.enabled" "false"
+  local np="$MEDIA/janitorr/networkpolicy.yaml"
+  eq "janitorr CNP: egress set"    "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "janitorr-stats,jellyfin,kube-dns,radarr,sonarr"
+  eq "janitorr CNP: no internet"   "$np" '[.spec.egress[] | select(has("toEntities") or has("toCIDR") or has("toCIDRSet") or has("toFQDNs"))] | length' "0"
+}
+
 test_storage() {
   local d="$MEDIA/storage"
   eq "PV: Retain"                     "$d/pv.yaml" '.spec.persistentVolumeReclaimPolicy' "Retain"
@@ -276,13 +333,13 @@ if [[ ${#apps[@]} -eq 0 ]]; then
   # Every app directory that exists so far and has a test_ function here.
   for d in "$MEDIA"/*/; do
     name=$(basename "$d")
-    declare -F "test_$name" > /dev/null && apps+=("$name")
+    declare -F "test_${name//-/_}" > /dev/null && apps+=("$name")
   done
 fi
 
 for app in "${apps[@]}"; do
   echo "== $app"
-  "test_$app"
+  "test_${app//-/_}"
 done
 
 if (( FAILS > 0 )); then

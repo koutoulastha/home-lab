@@ -1,0 +1,88 @@
+# janitorr-stats: records Jellyfin play history (all users) against
+# IMDB/TMDB/TVDB IDs, so Janitorr can age media from its last watch instead
+# of its download. Polls the Jellyfin API every 60s; no backfill — history
+# starts when this pod first runs. Values for bjw-s app-template (version in
+# application.yaml; checked by apps/media/tests/render-test.sh).
+#
+# Its API has NO authentication: no route, and networkpolicy.yaml admits only
+# Janitorr (and kubelet probes).
+defaultPodOptions:
+  securityContext:
+    fsGroup: 568
+    fsGroupChangePolicy: OnRootMismatch
+
+controllers:
+  janitorr-stats:
+    strategy: Recreate
+    containers:
+      app:
+        image:
+          # Per-release tag; the -sqlite variant needs no database server.
+          repository: ghcr.io/schaka/janitorr-stats
+          tag: v0.2.6-sqlite@sha256:ef85aed0ce2d3e3955d48360572daa412f92b3b0ffcaac0c3ea449d35dde451b
+        env:
+          # Quarkus maps jellyfin.base-url -> JELLYFIN_BASE_URL etc.
+          JELLYFIN_BASE_URL: http://jellyfin:8096
+          JELLYFIN_POLL_INTERVAL: 60s
+          JELLYFIN_API_KEY:
+            valueFrom:
+              secretKeyRef:
+                name: janitorr-secret
+                key: JELLYFIN_API_KEY
+          QUARKUS_DATASOURCE_JDBC_URL: jdbc:sqlite:/db/janitorr-stats.db
+          # Logs to stdout only; the root filesystem is read-only.
+          QUARKUS_LOG_FILE_ENABLED: "false"
+        probes:
+          # No documented health endpoint: a TCP check on the API port.
+          liveness: &probe
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket: {port: 8080}
+              periodSeconds: 30
+              failureThreshold: 5
+          readiness: *probe
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket: {port: 8080}
+              periodSeconds: 5
+              failureThreshold: 24
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          runAsUser: 568
+          runAsGroup: 568
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+
+service:
+  app:
+    controller: janitorr-stats
+    ports:
+      http:
+        port: 8080
+
+persistence:
+  # The SQLite file. Losing it is non-fatal: Janitorr falls back to grab dates.
+  db:
+    type: persistentVolumeClaim
+    storageClass: truenas-iscsi
+    accessMode: ReadWriteOnce
+    size: 1Gi
+    annotations:
+      argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    globalMounts:
+      - path: /db
+  # The SQLite JDBC driver unpacks its native library here.
+  tmp:
+    type: emptyDir
+    globalMounts:
+      - path: /tmp
