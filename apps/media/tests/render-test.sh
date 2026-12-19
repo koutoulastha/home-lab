@@ -235,6 +235,23 @@ test_navidrome() {
   eq "module: body is Navidrome's ping"  "$bb" "$mod.fail_if_body_not_matches_regexp[0]" '^\.$'
 }
 
+test_bazarr() {
+  local f; f=$(render bazarr)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  common_checks bazarr "$f" 6767 app
+  eq "bazarr: read-only root"        "$f" "$dep | $a | .securityContext.readOnlyRootFilesystem" "true"
+  eq "bazarr: /data is media-data"   "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "bazarr: /data mounted whole"   "$f" "$dep | $a | .volumeMounts[] | select(.mountPath == \"/data\") | has(\"subPath\")" "false"
+  eq "bazarr: config 1Gi"            "$f" 'select(.kind == "PersistentVolumeClaim") | .spec.resources.requests.storage' "1Gi"
+  local np="$MEDIA/bazarr/networkpolicy.yaml"
+  eq "bazarr CNP: selects bazarr"    "$np" '.spec.endpointSelector.matchLabels["app.kubernetes.io/name"]' "bazarr"
+  eq "bazarr CNP: no world entity"   "$np" '[.spec.egress[] | select(has("toEntities"))] | length' "0"
+  eq "bazarr CNP: internet excludes LAN" "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toCIDRSet[0].except | sort | join(",")' "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  eq "bazarr CNP: internet is 443 only"  "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toPorts[0].ports[0].port + "/" + .toPorts[0].ports[0].protocol' "443/TCP"
+  eq "bazarr CNP: in-cluster egress" "$np" '[.spec.egress[].toEndpoints[]?.matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,radarr,sonarr"
+}
+
 test_storage() {
   local d="$MEDIA/storage"
   eq "PV: Retain"                     "$d/pv.yaml" '.spec.persistentVolumeReclaimPolicy' "Retain"

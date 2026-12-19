@@ -1,0 +1,83 @@
+# Bazarr: fetches subtitles for everything Sonarr and Radarr manage and saves
+# them next to the video, where Jellyfin picks them up. Values for bjw-s
+# app-template (version pinned in application.yaml; checked by
+# apps/media/tests/render-test.sh). Same shape as radarr/values.yaml.
+#
+# Auth, Sonarr/Radarr connections, languages and providers are set in its UI
+# and stored in its config DB on /config.
+defaultPodOptions:
+  securityContext:
+    fsGroup: 568
+    fsGroupChangePolicy: OnRootMismatch
+
+controllers:
+  bazarr:
+    strategy: Recreate
+    containers:
+      app:
+        image:
+          repository: ghcr.io/home-operations/bazarr
+          tag: 1.6.3@sha256:5afbb62d26aab61e98f0e238176d0d0e06618c17f48e02a7c201262de2bfe1a9
+        probes:
+          # /api/system/ping answers {"status":"OK"} without authentication.
+          liveness: &probe
+            enabled: true
+            custom: true
+            spec:
+              httpGet: {path: /api/system/ping, port: 6767}
+              periodSeconds: 30
+              failureThreshold: 5
+          readiness: *probe
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: {path: /api/system/ping, port: 6767}
+              periodSeconds: 5
+              failureThreshold: 60
+        securityContext:
+          runAsUser: 568
+          runAsGroup: 568
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+
+service:
+  app:
+    controller: bazarr
+    ports:
+      http:
+        port: 6767
+
+route:
+  app:
+    parentRefs:
+      - name: traefik-gateway
+        namespace: default
+    hostnames: [bazarr.koutoulastha.dev]
+    rules:
+      - backendRefs:
+          - identifier: app
+            port: 6767
+
+persistence:
+  config:
+    type: persistentVolumeClaim
+    storageClass: truenas-iscsi
+    accessMode: ReadWriteOnce
+    size: 1Gi
+    annotations:
+      argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    globalMounts:
+      - path: /config
+  # The whole volume at /data, same paths as Sonarr/Radarr report: subtitles
+  # are written next to /data/media/... files; backups to /data/backups/bazarr.
+  data:
+    existingClaim: media-data
+    globalMounts:
+      - path: /data
+  tmp:
+    type: emptyDir
+    globalMounts:
+      - path: /tmp
