@@ -6,9 +6,15 @@ can never delete the database.
 
 ## What is backed up, and what is not
 
-`ScheduledBackup` takes a CSI volume snapshot of the Postgres data and WAL
-volumes at 02:30 daily; `immich-db-backup-prune` deletes all but the newest 7 at
+`ScheduledBackup` takes a **cold** CSI volume snapshot of the Postgres data and
+WAL volumes at 02:30 daily; `immich-db-backup-prune` deletes all but the newest 7 at
 03:30. That covers **metadata only** — albums, faces, sharing, admin settings.
+
+Cold means CNPG fences the only instance for the snapshot, so the Immich DB is
+down for about a minute per backup. It has to be cold: since CNPG 1.31, online
+snapshots skip the WAL volume and restoring them needs a WAL archive, which this
+cluster does not have. A `Backup` with only one VolumeSnapshot (PG_DATA, no
+`-wal`) cannot be restored; the 2026-12-18 and 2026-12-19 ones are like that.
 
 **The photos themselves are not covered by anything in this directory.** They
 live on the `immich-library` PVC and need a **TrueNAS-side ZFS snapshot task on
@@ -159,7 +165,9 @@ spec:
 EOF
 kubectl -n immich get backup immich-db-pre-upgrade-<YYYYMMDD> -w      # PHASE: completed, then Ctrl-C
 kubectl -n immich get volumesnapshot -o custom-columns=NAME:.metadata.name,READY:.status.readyToUse | grep pre-upgrade-<YYYYMMDD>
-#   expect TWO rows (PGDATA + WAL), both READY=true
+#   expect TWO rows (PGDATA + WAL), both READY=true. Only one row means the
+#   backup is NOT restorable (online snapshot, see the top of this file): stop.
+#   The backup is cold, so Immich's DB is down for about a minute while it runs.
 ```
 
 The prune CronJob keeps the newest 7 `Backup`s of any kind, so this one ages
