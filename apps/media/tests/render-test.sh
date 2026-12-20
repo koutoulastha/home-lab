@@ -295,6 +295,9 @@ test_janitorr() {
   eq "cfg: leaving-soon dir"       "$f" "$cfg | .file-system.leaving-soon-dir" "/data/media/leaving-soon"
   eq "cfg: jellyfin sees same dir" "$f" "$cfg | .file-system.media-server-leaving-soon-dir" "/data/media/leaving-soon"
   eq "cfg: free space on /data"    "$f" "$cfg | .file-system.free-space-check-dir" "/data"
+  # qbit_manage removes the torrent only after the library file is gone;
+  # Janitorr's seeding check would wait on that torrent forever.
+  eq "cfg: no seeding deadlock"    "$f" "$cfg | .file-system.validate-seeding" "false"
   eq "cfg: keep tag"               "$f" "$cfg | .application.exclusion-tags | join(\",\")" "janitorr_keep"
   eq "cfg: no file log (ro root)"  "$f" "$cfg | .logging | has(\"file\")" "false"
   eq "cfg: movie expirations"      "$f" "$cfg | .application.media-deletion.movie-expiration | to_entries | map((.key | tostring) + \"=\" + .value) | join(\",\")" "5=15d,10=30d,20=60d,100=90d"

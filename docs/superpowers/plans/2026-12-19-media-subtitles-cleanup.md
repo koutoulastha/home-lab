@@ -279,5 +279,5 @@ kubectl -n media run cnp-test --rm -i --restart=Never --image=busybox:1.37 \
 ### Task 7: Turn off dry-run (after ~1 week of logs)
 
 - [ ] **Step 1:** Review with the user a week of `janitorr` and `qbit-manage` dry-run logs: nothing in music, incomplete, or still-hardlinked torrents; Janitorr's candidates are what the ages predict.
-- [ ] **Step 2:** PR 1: qbit_manage `QBT_DRY_RUN: "false"` (update `test_qbit_manage` expectation). Merge; next day check the recycle bin contents look right.
-- [ ] **Step 3:** PR 2: Janitorr `dry-run: false` (update `test_janitorr`). After its first real season deletion, **user checks in Sonarr** that the series is still monitored and "monitor new seasons" is unchanged. If Janitorr unmonitored the series, revert to dry-run and raise it.
+- [ ] **Step 2:** qbit_manage's dry-run never applies `noHL`, so its share limits preview nothing (final review, 2026-12-20). PR 1a: `QBT_DRY_RUN: "false"` **and** `QBT_SHARE_LIMITS: "false"` — tag only; user checks the `noHL` torrents in qBittorrent's UI are all expected. PR 1b: `QBT_SHARE_LIMITS: "true"`. Update `test_qbit_manage` expectations each time. Next day check the recycle bin contents look right.
+- [ ] **Step 3:** PR 2: Janitorr `dry-run: false` (update `test_janitorr`). After its first real season deletion, **user checks in Sonarr** that the series is still monitored; "monitor new seasons" will read **All** (Janitorr's series update resets it — fine for this goal). If Janitorr unmonitored the series, revert to dry-run and raise it.

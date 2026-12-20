@@ -64,8 +64,11 @@ configMaps:
 
         file-system:
           access: true
-          # Skip deletion while the original torrent file still exists.
-          validate-seeding: true
+          # Off on purpose: Janitorr's check skips deletion while the
+          # torrent's copy exists, but qbit_manage removes that torrent only
+          # after the library file is gone — with it on, nothing is ever
+          # deleted. qbit_manage is the seeding guard here.
+          validate-seeding: false
           # Jellyfin mounts /data/media at the same path, so the symlinks
           # Janitorr writes resolve identically there.
           leaving-soon-dir: "/data/media/leaving-soon"

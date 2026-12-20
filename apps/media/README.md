@@ -164,18 +164,24 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
   Leaving Soon ones), or they never see what is about to go.
 - **Freed space comes from qbit_manage:** a library file and its torrent are
   hardlinks to the same blocks. qbit_manage tags `tv`/`movies` torrents with
-  no library link `noHL` and removes them (with data) after 7 days of
-  seeding; it also moves orphaned files under `/data/torrents` to
+  no library link `noHL` and removes them (with data) once they have seeded
+  7 days **in total** — counted from completion, not from when the link was
+  lost, so an old torrent goes within the hour after its library file is
+  deleted; it also moves orphaned files under `/data/torrents` to
   `/data/torrents/orphaned_data`. Music, `incomplete/` and anything with a
   library link are never touched. Removed data waits 7 days in
   `/data/torrents/.RecycleBin` (orphans 7 days in `orphaned_data`).
   Config: `qbit-manage/values.yaml`.
-- **Dry-run:** both cleaners shipped in dry-run (2026-12-19). Turn it off one
-  PR per app — `QBT_DRY_RUN` in `qbit-manage/values.yaml`, then
-  `application.dry-run` in `janitorr/values.yaml` — after reviewing their
-  logs. After Janitorr's first real season deletion, check the series is
-  still monitored in Sonarr. Leaving Soon libraries are built even in
-  dry-run.
+- **Dry-run:** both cleaners shipped in dry-run (2026-12-19). qbit_manage's
+  dry-run never applies the `noHL` tag, so its share-limit step previews
+  nothing; the `Not Adding Tag (Dry-Run)` lines are the real removal list.
+  Turn dry-run off in steps, one PR each: (1) `QBT_DRY_RUN: "false"` with
+  `QBT_SHARE_LIMITS: "false"` — torrents only get tagged; check the `noHL`
+  torrents in qBittorrent's UI; (2) `QBT_SHARE_LIMITS: "true"`; (3)
+  `application.dry-run: false` in `janitorr/values.yaml`. After Janitorr's
+  first real season deletion, check in Sonarr that the series is still
+  monitored ("monitor new seasons" will read **All** — Janitorr's update
+  resets it). Leaving Soon libraries are built even in dry-run.
 - **Private tracker added:** give it a higher-priority `share_limits` group
   in `qbit-manage/values.yaml` with that tracker's required seed time,
   matched by a tracker tag; the 7-day `noHL` group is for public trackers.

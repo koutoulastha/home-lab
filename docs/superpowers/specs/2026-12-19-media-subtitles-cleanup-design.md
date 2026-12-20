@@ -145,7 +145,10 @@ Four new directories under `apps/media/`, each with `application.yaml`
   `/data/media/leaving-soon`); `/logs` emptyDir.
 - Key settings:
   - `dry-run: true` for the first deploy (see Rollout).
-  - `file-system.access: true`, `validate-seeding: true`,
+  - `file-system.access: true`, `validate-seeding: false` (corrected
+    2026-12-20 in final review: `true` skips deletion while the torrent copy
+    exists, and qbit_manage removes the torrent only after the library file
+    is gone — a deadlock; qbit_manage is the seeding guard),
     `free-space-check-dir: /data`, `leaving-soon-dir: /data/media/leaving-soon`
     (same path for Jellyfin, so `media-server-leaving-soon-dir` is equal).
   - `leaving-soon: 14d`, `leaving-soon-type: MOVIES_AND_TV`.
@@ -192,8 +195,11 @@ Four new directories under `apps/media/`, each with `application.yaml`
   `skip_cleanup: false`; **`dry_run: true`** for the first deploy.
 - `root_dir: /data/torrents`; nohardlinks for categories `tv` and `movies`
   (not `music` — Lidarr is out of scope; its torrents stay untouched).
-- Share limit group for tag `noHL`: remove torrent + data after
-  **7 days** of seeding with no hardlink (`max_seeding_time`; ratio limit as
+- Share limit group for tag `noHL`: remove torrent + data once it has
+  seeded **7 days in total** (qbit_manage counts seeding time since
+  completion, not since the link was lost — a long-seeding torrent goes
+  within the hour after its library file is deleted; the 7-day recycle bin
+  is the safety net) (`max_seeding_time`; ratio limit as
   the docs require for `min_seeding_time`, builder to verify the valid
   combination by dry run). Torrents that still have a hardlink are never
   touched by this group.
