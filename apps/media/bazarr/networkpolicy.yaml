@@ -1,4 +1,4 @@
-# Bazarr talks to Sonarr and Radarr in-cluster and to subtitle providers
+# Bazarr talks to Sonarr, Radarr and Jellyfin in-cluster and to subtitle providers
 # (OpenSubtitles etc.) on the internet over HTTPS. Direct, not through
 # gluetun: subtitle lookups reveal nothing about torrents, and the proxy's
 # dotless-hostname bypass would complicate the *arr connections.
@@ -37,6 +37,14 @@ spec:
       toPorts:
         - ports:
             - port: "7878"
+              protocol: TCP
+    # Jellyfin integration (library refresh after a subtitle download).
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: jellyfin
+      toPorts:
+        - ports:
+            - port: "8096"
               protocol: TCP
     - toCIDRSet:
         - cidr: 0.0.0.0/0
