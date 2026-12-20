@@ -249,7 +249,7 @@ test_bazarr() {
   eq "bazarr CNP: no world entity"   "$np" '[.spec.egress[] | select(has("toEntities"))] | length' "0"
   eq "bazarr CNP: internet excludes LAN" "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toCIDRSet[0].except | sort | join(",")' "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
   eq "bazarr CNP: internet is 443 only"  "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toPorts[0].ports[0].port + "/" + .toPorts[0].ports[0].protocol' "443/TCP"
-  eq "bazarr CNP: in-cluster egress" "$np" '[.spec.egress[].toEndpoints[]?.matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,radarr,sonarr"
+  eq "bazarr CNP: in-cluster egress" "$np" '[.spec.egress[].toEndpoints[]?.matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "jellyfin,kube-dns,radarr,sonarr"
 }
 
 test_janitorr_stats() {
