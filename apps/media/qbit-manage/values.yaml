@@ -1,0 +1,158 @@
+# qbit_manage: removes torrents whose library hardlink is gone (left behind
+# by Sonarr/Radarr upgrades and by Janitorr's deletions) after 7 days of
+# seeding, and orphaned files under /data/torrents. Without it, deleting from
+# the library frees no space: the torrent copy is the same blocks.
+# Design: docs/superpowers/specs/2026-12-19-media-subtitles-cleanup-design.md
+#
+# Values for bjw-s app-template (version in application.yaml; checked by
+# apps/media/tests/render-test.sh). Scheduler only: web UI off, so no
+# Service, route or probes.
+defaultPodOptions:
+  securityContext:
+    fsGroup: 568
+    fsGroupChangePolicy: OnRootMismatch
+
+controllers:
+  qbit-manage:
+    strategy: Recreate
+    # qbit_manage may rewrite config.yml and writes logs under /config, so
+    # the ConfigMap is copied into a writable emptyDir on every start.
+    initContainers:
+      seed-config:
+        image: &image
+          repository: ghcr.io/stuffanthings/qbit_manage
+          tag: v5.0.0@sha256:42eb8c7071f753192c7fbc55e398228fc803a25ca70f810d3fae0db3e8896c51
+        command: [cp, /seed/config.yml, /config/config.yml]
+        securityContext: &securityContext
+          runAsUser: 568
+          runAsGroup: 568
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+    containers:
+      app:
+        image: *image
+        # Commands come from env only: a `commands:` block in config.yml
+        # would override these.
+        env:
+          QBT_CONFIG_DIR: /config
+          QBT_RUN: "false"
+          QBT_SCHEDULE: "60"
+          # DRY RUN until a week of logs has been reviewed (design: Rollout).
+          QBT_DRY_RUN: "true"
+          QBT_TAG_NOHARDLINKS: "true"
+          QBT_SHARE_LIMITS: "true"
+          QBT_REM_ORPHANED: "true"
+          QBT_WEB_SERVER: "false"
+        # QBT_USERNAME / QBT_PASSWORD (qBittorrent WebUI login).
+        envFrom:
+          - secretRef:
+              name: qbit-manage-secret
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+        securityContext: *securityContext
+
+configMaps:
+  config:
+    data:
+      config.yml: |
+        # Based on qbit_manage v5.0.0's config/config.yml.sample.
+        qbt:
+          host: "qbittorrent:8080"
+          user: !ENV QBT_USERNAME
+          pass: !ENV QBT_PASSWORD
+
+        settings:
+          force_auto_tmm: False
+          tracker_error_tag: issue
+          nohardlinks_tag: noHL
+          share_limits_tag: ~share_limit
+          share_limits_filter_completed: True
+          tag_nohardlinks_filter_completed: True
+          # Keep qBittorrent's own share limits for everything outside the
+          # noHL group below; qbit_manage touches only that group.
+          disable_qbt_default_share_limits: false
+
+        directory:
+          # Same path as in qBittorrent, so no remote_dir mapping.
+          root_dir: "/data/torrents"
+          remote_dir: "/data/torrents"
+          recycle_bin: "/data/torrents/.RecycleBin"
+          orphaned_dir: "/data/torrents/orphaned_data"
+
+        cat:
+          tv: "/data/torrents/tv"
+          movies: "/data/torrents/movies"
+          music: "/data/torrents/music"
+
+        # Tag noHL when a torrent's largest file has no hardlink outside
+        # root_dir, i.e. nothing in /data/media links to it any more.
+        # Music (Lidarr) is out of scope and not listed.
+        nohardlinks:
+          tv:
+            ignore_root_dir: true
+          movies:
+            ignore_root_dir: true
+
+        share_limits:
+          # The only group: torrents with no library link are removed after
+          # 7 days of seeding (public trackers). A private tracker later gets
+          # its own higher-priority group with its required seed time.
+          # Torrents matching no group are left alone.
+          noHL:
+            priority: 1
+            include_all_tags:
+              - noHL
+            categories:
+              - tv
+              - movies
+            max_ratio: -1
+            max_seeding_time: 7d
+            cleanup: true
+            add_group_to_tag: true
+
+        recyclebin:
+          enabled: true
+          empty_after_x_days: 7
+          # No access to qBittorrent's BT_backup, so no .torrent copies.
+          save_torrents: false
+          split_by_category: false
+
+        orphaned:
+          empty_after_x_days: 7
+          min_file_age_minutes: 1440
+          exclude_patterns:
+            - "/data/torrents/incomplete/**"
+            - "/data/torrents/music/**"
+            - "/data/torrents/.RecycleBin/**"
+            - "/data/torrents/orphaned_data/**"
+            - "**/*.!qB"
+          max_orphaned_files_to_delete: 50
+
+persistence:
+  seed:
+    type: configMap
+    identifier: config
+    advancedMounts:
+      qbit-manage:
+        seed-config:
+          - path: /seed
+  config:
+    type: emptyDir
+    globalMounts:
+      - path: /config
+  # Whole volume: torrents under /data/torrents, and /data/media so link
+  # counts reflect library hardlinks.
+  data:
+    existingClaim: media-data
+    globalMounts:
+      - path: /data
+  tmp:
+    type: emptyDir
+    globalMounts:
+      - path: /tmp

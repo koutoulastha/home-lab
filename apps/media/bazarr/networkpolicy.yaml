@@ -1,0 +1,50 @@
+# Bazarr talks to Sonarr and Radarr in-cluster and to subtitle providers
+# (OpenSubtitles etc.) on the internet over HTTPS. Direct, not through
+# gluetun: subtitle lookups reveal nothing about torrents, and the proxy's
+# dotless-hostname bypass would complicate the *arr connections.
+#
+# Internet = 0.0.0.0/0 minus RFC1918 (as navidrome's), so a compromised Bazarr
+# cannot reach TrueNAS or the router. Egress-only: ingress stays default-allow
+# (Traefik, kubelet probes).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: bazarr
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: bazarr
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sonarr
+      toPorts:
+        - ports:
+            - port: "8989"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: radarr
+      toPorts:
+        - ports:
+            - port: "7878"
+              protocol: TCP
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

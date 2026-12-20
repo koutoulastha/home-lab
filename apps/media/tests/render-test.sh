@@ -104,7 +104,7 @@ test_qbittorrent() {
   eq "CNP: egress only to world"            "$np" '.spec.egress[0].toEntities[0]' "world"
   eq "CNP: egress only UDP 51820"           "$np" '.spec.egress[0].toPorts[0].ports[0].port + "/" + .spec.egress[0].toPorts[0].ports[0].protocol' "51820/UDP"
   eq "CNP: proxy only from prowlarr+flaresolverr" "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8888") | [.fromEndpoints[].matchLabels["app.kubernetes.io/name"]] | sort | join(",")' "flaresolverr,prowlarr"
-  eq "CNP: web UI from the *arrs"           "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8080") | .fromEndpoints[] | select(has("matchExpressions")) | .matchExpressions[0].values | sort | join(",")' "lidarr,radarr,sonarr"
+  eq "CNP: web UI from the *arrs"           "$np" '.spec.ingress[] | select(.toPorts[0].ports[0].port == "8080") | .fromEndpoints[] | select(has("matchExpressions")) | .matchExpressions[0].values | sort | join(",")' "lidarr,qbit-manage,radarr,sonarr"
 }
 
 arr_checks() {
@@ -235,6 +235,118 @@ test_navidrome() {
   eq "module: body is Navidrome's ping"  "$bb" "$mod.fail_if_body_not_matches_regexp[0]" '^\.$'
 }
 
+test_bazarr() {
+  local f; f=$(render bazarr)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  common_checks bazarr "$f" 6767 app
+  eq "bazarr: read-only root"        "$f" "$dep | $a | .securityContext.readOnlyRootFilesystem" "true"
+  eq "bazarr: /data is media-data"   "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "bazarr: /data mounted whole"   "$f" "$dep | $a | .volumeMounts[] | select(.mountPath == \"/data\") | has(\"subPath\")" "false"
+  eq "bazarr: config 1Gi"            "$f" 'select(.kind == "PersistentVolumeClaim") | .spec.resources.requests.storage' "1Gi"
+  local np="$MEDIA/bazarr/networkpolicy.yaml"
+  eq "bazarr CNP: selects bazarr"    "$np" '.spec.endpointSelector.matchLabels["app.kubernetes.io/name"]' "bazarr"
+  eq "bazarr CNP: no world entity"   "$np" '[.spec.egress[] | select(has("toEntities"))] | length' "0"
+  eq "bazarr CNP: internet excludes LAN" "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toCIDRSet[0].except | sort | join(",")' "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  eq "bazarr CNP: internet is 443 only"  "$np" '.spec.egress[] | select(has("toCIDRSet")) | .toPorts[0].ports[0].port + "/" + .toPorts[0].ports[0].protocol' "443/TCP"
+  eq "bazarr CNP: in-cluster egress" "$np" '[.spec.egress[].toEndpoints[]?.matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,radarr,sonarr"
+}
+
+test_janitorr_stats() {
+  local f; f=$(render janitorr-stats)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  eq "jstats: Recreate"            "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "jstats: runs as 568"         "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "jstats: no HTTPRoute"        "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "jstats: Service port"        "$f" 'select(.kind == "Service") | .spec.ports[0].port' "8080"
+  eq "jstats: sqlite on /db"       "$f" "$dep | $a | .env[] | select(.name == \"QUARKUS_DATASOURCE_JDBC_URL\") | .value" "jdbc:sqlite:/db/janitorr-stats.db"
+  eq "jstats: no file log (ro root)" "$f" "$dep | $a | .env[] | select(.name == \"QUARKUS_LOG_FILE_ENABLED\") | .value" "false"
+  eq "jstats: jellyfin url"        "$f" "$dep | $a | .env[] | select(.name == \"JELLYFIN_BASE_URL\") | .value" "http://jellyfin:8096"
+  eq "jstats: api key from secret" "$f" "$dep | $a | .env[] | select(.name == \"JELLYFIN_API_KEY\") | .valueFrom.secretKeyRef.name" "janitorr-secret"
+  eq "jstats: db PVC never pruned" "$f" 'select(.kind == "PersistentVolumeClaim") | .metadata.annotations["argocd.argoproj.io/sync-options"]' "Prune=false,Delete=false"
+  eq "jstats: no media-data"       "$f" "$dep | .spec.template.spec.volumes[] | select(.persistentVolumeClaim.claimName == \"media-data\") | .name" ""
+  local np="$MEDIA/janitorr-stats/networkpolicy.yaml"
+  eq "jstats CNP: ingress only janitorr" "$np" '[.spec.ingress[].fromEndpoints[]?.matchLabels["app.kubernetes.io/name"]] | join(",")' "janitorr"
+  eq "jstats CNP: kubelet probes"  "$np" '.spec.ingress[] | select(has("fromEntities")) | .fromEntities[0]' "host"
+  eq "jstats CNP: egress dns+jellyfin" "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "jellyfin,kube-dns"
+}
+
+test_janitorr() {
+  local f; f=$(render janitorr)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  local cfg='select(.kind == "ConfigMap") | .data["application.yml"] | from_yaml'
+  eq "janitorr: Recreate"          "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "janitorr: runs as 568"       "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "janitorr: no Service"        "$f" 'select(.kind == "Service") | .kind' ""
+  eq "janitorr: no HTTPRoute"      "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "janitorr: /data is media-data" "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "janitorr: config mounted"    "$f" "$dep | $a | .volumeMounts[] | select(.mountPath == \"/config/application.yml\") | .subPath" "application.yml"
+  eq "janitorr: sonarr key reused" "$f" "$dep | $a | .env[] | select(.valueFrom.secretKeyRef.key == \"SONARR__AUTH__APIKEY\") | .valueFrom.secretKeyRef.name" "sonarr-secret"
+  eq "janitorr: radarr key reused" "$f" "$dep | $a | .env[] | select(.valueFrom.secretKeyRef.key == \"RADARR__AUTH__APIKEY\") | .valueFrom.secretKeyRef.name" "radarr-secret"
+  eq "janitorr: jellyfin password" "$f" "$dep | $a | .env[] | select(.name == \"CLIENTS_JELLYFIN_PASSWORD\") | .valueFrom.secretKeyRef.name" "janitorr-secret"
+  eq "cfg: dry-run"                "$f" "$cfg | .application.dry-run" "true"
+  eq "cfg: keep ongoing shows"     "$f" "$cfg | .clients.sonarr.delete-empty-shows" "false"
+  eq "cfg: favourites protect"     "$f" "$cfg | .clients.jellyfin.exclude-favorited" "true"
+  eq "cfg: jellyfin user"          "$f" "$cfg | .clients.jellyfin.username" "janitorr"
+  eq "cfg: no secrets in file"     "$f" "$cfg | .clients | map(select(has(\"api-key\") or has(\"password\"))) | length" "0"
+  eq "cfg: leaving soon 14d"       "$f" "$cfg | .application.leaving-soon" "14d"
+  eq "cfg: leaving-soon dir"       "$f" "$cfg | .file-system.leaving-soon-dir" "/data/media/leaving-soon"
+  eq "cfg: jellyfin sees same dir" "$f" "$cfg | .file-system.media-server-leaving-soon-dir" "/data/media/leaving-soon"
+  eq "cfg: free space on /data"    "$f" "$cfg | .file-system.free-space-check-dir" "/data"
+  # qbit_manage removes the torrent only after the library file is gone;
+  # Janitorr's seeding check would wait on that torrent forever.
+  eq "cfg: no seeding deadlock"    "$f" "$cfg | .file-system.validate-seeding" "false"
+  eq "cfg: keep tag"               "$f" "$cfg | .application.exclusion-tags | join(\",\")" "janitorr_keep"
+  eq "cfg: no file log (ro root)"  "$f" "$cfg | .logging | has(\"file\")" "false"
+  eq "cfg: movie expirations"      "$f" "$cfg | .application.media-deletion.movie-expiration | to_entries | map((.key | tostring) + \"=\" + .value) | join(\",\")" "5=15d,10=30d,20=60d,100=90d"
+  eq "cfg: season expirations"     "$f" "$cfg | .application.media-deletion.season-expiration | to_entries | map((.key | tostring) + \"=\" + .value) | join(\",\")" "5=15d,10=30d,20=60d,100=120d"
+  eq "cfg: tag deletion off"       "$f" "$cfg | .application.tag-based-deletion.enabled" "false"
+  eq "cfg: episode deletion off"   "$f" "$cfg | .application.episode-deletion.enabled" "false"
+  eq "cfg: janitorr-stats on"      "$f" "$cfg | .clients.janitorr-stats.enabled" "true"
+  eq "cfg: jellystat off"          "$f" "$cfg | .clients.jellystat.enabled" "false"
+  eq "cfg: jellyseerr off"         "$f" "$cfg | .clients.jellyseerr.enabled" "false"
+  local np="$MEDIA/janitorr/networkpolicy.yaml"
+  eq "janitorr CNP: egress set"    "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "janitorr-stats,jellyfin,kube-dns,radarr,sonarr"
+  eq "janitorr CNP: no internet"   "$np" '[.spec.egress[] | select(has("toEntities") or has("toCIDR") or has("toCIDRSet") or has("toFQDNs"))] | length' "0"
+}
+
+test_qbit_manage() {
+  local f; f=$(render qbit-manage)
+  local dep='select(.kind == "Deployment")'
+  local a='.spec.template.spec.containers[] | select(.name == "app")'
+  local env="$dep | $a | .env[]"
+  local cfg='select(.kind == "ConfigMap") | .data["config.yml"] | from_yaml'
+  local cleanup='.share_limits | to_entries | map(select(.value.cleanup == true))'
+  eq "qbm: Recreate"               "$f" "$dep | .spec.strategy.type" "Recreate"
+  eq "qbm: runs as 568"            "$f" "$dep | $a | .securityContext.runAsUser" "568"
+  eq "qbm: no HTTPRoute"           "$f" 'select(.kind == "HTTPRoute") | .kind' ""
+  eq "qbm: dry run"                "$f" "$env | select(.name == \"QBT_DRY_RUN\") | .value" "true"
+  eq "qbm: scheduler, not one-shot" "$f" "$env | select(.name == \"QBT_RUN\") | .value" "false"
+  eq "qbm: every 60 min"           "$f" "$env | select(.name == \"QBT_SCHEDULE\") | .value" "60"
+  eq "qbm: commands on"            "$f" "[$env | select(.name == \"QBT_TAG_NOHARDLINKS\" or .name == \"QBT_SHARE_LIMITS\" or .name == \"QBT_REM_ORPHANED\") | .value] | join(\",\")" "true,true,true"
+  eq "qbm: /data is media-data"    "$f" "$dep | .spec.template.spec.volumes[] | select(.name == \"data\") | .persistentVolumeClaim.claimName" "media-data"
+  eq "qbm: creds from secret"      "$f" "$dep | $a | .envFrom[0].secretRef.name" "qbit-manage-secret"
+  eq "cfg: no commands block (env rules)" "$f" "$cfg | has(\"commands\")" "false"
+  eq "cfg: host"                   "$f" "$cfg | .qbt.host" "qbittorrent:8080"
+  eq "cfg: root dir"               "$f" "$cfg | .directory.root_dir" "/data/torrents"
+  eq "cfg: qBittorrent limits kept" "$f" "$cfg | .settings.disable_qbt_default_share_limits" "false"
+  eq "cfg: noHL categories"        "$f" "$cfg | .nohardlinks | keys | sort | join(\",\")" "movies,tv"
+  contains "cfg: orphan skips incomplete" "$f" "$cfg | .orphaned.exclude_patterns" "/data/torrents/incomplete/**"
+  contains "cfg: orphan skips music"      "$f" "$cfg | .orphaned.exclude_patterns" "/data/torrents/music/**"
+  eq "cfg: recycle bin on"         "$f" "$cfg | .recyclebin.enabled" "true"
+  eq "cfg: recycle 7 days"         "$f" "$cfg | .recyclebin.empty_after_x_days" "7"
+  eq "cfg: only one cleanup group" "$f" "$cfg | $cleanup | length" "1"
+  eq "cfg: cleanup group is noHL"  "$f" "$cfg | $cleanup | .[0].value.include_all_tags | join(\",\")" "noHL"
+  eq "cfg: cleanup group tv+movies" "$f" "$cfg | $cleanup | .[0].value.categories | sort | join(\",\")" "movies,tv"
+  eq "cfg: cleanup after 7 days"   "$f" "$cfg | $cleanup | .[0].value.max_seeding_time" "7d"
+  eq "cfg: no catch-all group"     "$f" "$cfg | .share_limits | to_entries | map(select(.value | has(\"include_all_tags\") | not)) | length" "0"
+  local np="$MEDIA/qbit-manage/networkpolicy.yaml"
+  eq "qbm CNP: egress dns+qbt"     "$np" '[.spec.egress[].toEndpoints[0].matchLabels | (.["k8s-app"] // .["app.kubernetes.io/name"])] | sort | join(",")' "kube-dns,qbittorrent"
+  eq "qbm CNP: qbt port 8080"      "$np" '.spec.egress[] | select(.toEndpoints[0].matchLabels["app.kubernetes.io/name"] == "qbittorrent") | .toPorts[0].ports[0].port' "8080"
+}
+
 test_storage() {
   local d="$MEDIA/storage"
   eq "PV: Retain"                     "$d/pv.yaml" '.spec.persistentVolumeReclaimPolicy' "Retain"
@@ -259,13 +371,13 @@ if [[ ${#apps[@]} -eq 0 ]]; then
   # Every app directory that exists so far and has a test_ function here.
   for d in "$MEDIA"/*/; do
     name=$(basename "$d")
-    declare -F "test_$name" > /dev/null && apps+=("$name")
+    declare -F "test_${name//-/_}" > /dev/null && apps+=("$name")
   done
 fi
 
 for app in "${apps[@]}"; do
   echo "== $app"
-  "test_$app"
+  "test_${app//-/_}"
 done
 
 if (( FAILS > 0 )); then

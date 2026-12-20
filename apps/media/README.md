@@ -1,9 +1,12 @@
 # Media stack
 
 qBittorrent downloads over Proton VPN; Prowlarr, Sonarr, Radarr and Lidarr
-drive it; Jellyfin serves the library and Navidrome the music. Design:
+drive it; Jellyfin serves the library and Navidrome the music. Bazarr adds
+subtitles; Janitorr (with janitorr-stats for watch history) and qbit_manage
+clean up watched/old media and the torrents left behind. Design:
 `docs/superpowers/specs/2026-09-30-media-stack-design.md`, music:
-`docs/superpowers/specs/2026-10-11-music-stack-design.md`.
+`docs/superpowers/specs/2026-10-11-music-stack-design.md`, subtitles and
+cleanup: `docs/superpowers/specs/2026-12-19-media-subtitles-cleanup-design.md`.
 
 | App | Application | LAN URL | In-cluster |
 |---|---|---|---|
@@ -16,24 +19,18 @@ drive it; Jellyfin serves the library and Navidrome the music. Design:
 | Lidarr | `lidarr` | https://lidarr.koutoulastha.dev | `lidarr.media.svc:8686` |
 | Jellyfin | `jellyfin` | https://jellyfin.koutoulastha.dev (also public via Pangolin) | `jellyfin.media.svc:8096` |
 | Navidrome | `navidrome` | https://music.koutoulastha.dev (also public via Pangolin, **no SSO**) | `navidrome.media.svc:4533` |
+| Bazarr | `bazarr` | https://bazarr.koutoulastha.dev | `bazarr.media.svc:6767` |
+| Janitorr | `janitorr` | — (scheduler, no service) | — |
+| janitorr-stats | `janitorr-stats` | — (**no auth**; Janitorr only) | `janitorr-stats.media.svc:8080` |
+| qbit_manage | `qbit-manage` | — (scheduler, no service) | — |
 
-## Registering (no app-of-apps)
+## Registering
 
-Each `application.yaml` is applied once by hand, **`media-storage` first** —
-it owns the `media` namespace and its `privileged` Pod Security label; the
-apps do not create the namespace.
-
-```bash
-kubectl apply -f apps/media/storage/application.yaml
-kubectl apply -f apps/media/qbittorrent/application.yaml   # then run the leak tests below
-kubectl apply -f apps/media/prowlarr/application.yaml
-kubectl apply -f apps/media/flaresolverr/application.yaml
-kubectl apply -f apps/media/sonarr/application.yaml
-kubectl apply -f apps/media/radarr/application.yaml
-kubectl apply -f apps/media/lidarr/application.yaml
-kubectl apply -f apps/media/jellyfin/application.yaml
-kubectl apply -f apps/media/navidrome/application.yaml  # then create the admin on the LAN BEFORE the Pangolin resource
-```
+The root app-of-apps syncs every `application*.yaml` from `main`, so a new
+app deploys when its PR merges. `media-storage` must exist first — it owns
+the `media` namespace and its `privileged` Pod Security label; the apps do
+not create the namespace. After a change to the qbittorrent pod or its
+network policy, run the leak tests below.
 
 ## Things that live outside git
 
@@ -56,6 +53,16 @@ kubectl apply -f apps/media/navidrome/application.yaml  # then create the admin 
   Navidrome's biographies; key and secret sealed in
   `navidrome/sealed-secret.yaml`. Re-seal with the command in the music plan
   (`docs/superpowers/plans/2026-10-11-music-stack.md`, Task 3 Step 8) to rotate.
+- **Jellyfin user `janitorr`** (administrator — creating the Leaving Soon
+  libraries needs it) and **API key `janitorr`**: both sealed in
+  `janitorr/sealed-secret.yaml` (`JELLYFIN_PASSWORD`, `JELLYFIN_API_KEY`);
+  janitorr-stats reads the same key. Re-seal with the command in the plan
+  (`docs/superpowers/plans/2026-12-19-media-subtitles-cleanup.md`, Task 3
+  Step 5) to rotate.
+- **qBittorrent WebUI login for qbit_manage:** sealed in
+  `qbit-manage/sealed-secret.yaml` (same plan, Task 4 Step 4).
+- **Bazarr:** auth, Sonarr/Radarr connections, languages and providers live
+  in its config DB on `/config`.
 - **App UIs:** logins, download clients, root folders, Prowlarr proxy and app
   sync, backups folders, Jellyfin networking. Stored in each app's SQLite on
   its `/config` volume.
@@ -97,7 +104,7 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
 - **Dataset filling** (`MediaDatasetFilling`): delete watched media, or raise
   the quota on TrueNAS *and* the PV/PVC `storage` (a label only; NFS does not
   enforce it) — check the pool has room first.
-- **Backups:** Prowlarr/Sonarr/Radarr/Lidarr write scheduled backups to
+- **Backups:** Prowlarr/Sonarr/Radarr/Lidarr/Bazarr write scheduled backups to
   `/data/backups/<app>`; Jellyfin backups are manual (*Dashboard → Backups*)
   and land in `/data/backups/jellyfin` (mounted over `/config/data/backups`). The
   media library itself is deliberately not backed up.
@@ -120,6 +127,13 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
     --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.37","stdin":true,"command":["sh","-c","mkdir -p /data/torrents/music /data/media/music /data/backups/lidarr && stat -c \"%u:%g %n\" /data/torrents/music /data/media/music /data/backups/lidarr"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
   # expect: 568:568 for all three
   ```
+- **Subtitle/cleanup directories** (once, before Bazarr's backups folder is
+  set and before Janitorr's first run — same reason as above):
+  ```bash
+  kubectl -n media run mkdirs --rm -i --restart=Never --image=busybox:1.37 \
+    --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.37","stdin":true,"command":["sh","-c","mkdir -p /data/backups/bazarr /data/media/leaving-soon && stat -c \"%u:%g %n\" /data/backups/bazarr /data/media/leaving-soon"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
+  # expect: 568:568 for both
+  ```
 - **Lidarr:** download client qBittorrent `http://qbittorrent:8080`,
   category `music` (saves to `/data/torrents/music`); root folder
   `/data/media/music`; backups folder `/data/backups/lidarr`.
@@ -136,6 +150,44 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
   quiet; LAN logins through Traefik are a separate bucket and still work.
   Do **not** "fix" it with `ND_EXTAUTH_TRUSTEDSOURCES` — see Known, accepted
   risk.
+- **Cleanup — how it decides:** Janitorr deletes seasons/movies whose last
+  watch by anyone (janitorr-stats; never watched = grab date) is older than
+  90 days (movies) / 120 days (seasons), sooner as free space drops below
+  20/10/5 %. They sit in Jellyfin's *Movies/Shows (Leaving Soon)* libraries
+  for 14 days first. Deletes go through Sonarr/Radarr; series stay in Sonarr
+  (`delete-empty-shows: false`) so ongoing shows still grab new seasons.
+  Config: `janitorr/values.yaml`.
+- **Keeping something:** favourite it in Jellyfin (any user's favourite
+  protects it), or tag the series/movie `janitorr_keep` in Sonarr/Radarr to
+  keep it forever.
+- **Adding a viewer:** give them access to all libraries (at least the two
+  Leaving Soon ones), or they never see what is about to go.
+- **Freed space comes from qbit_manage:** a library file and its torrent are
+  hardlinks to the same blocks. qbit_manage tags `tv`/`movies` torrents with
+  no library link `noHL` and removes them (with data) once they have seeded
+  7 days **in total** — counted from completion, not from when the link was
+  lost, so an old torrent goes within the hour after its library file is
+  deleted; it also moves orphaned files under `/data/torrents` to
+  `/data/torrents/orphaned_data`. Music, `incomplete/` and anything with a
+  library link are never touched. Removed data waits 7 days in
+  `/data/torrents/.RecycleBin` (orphans 7 days in `orphaned_data`).
+  Config: `qbit-manage/values.yaml`.
+- **Dry-run:** both cleaners shipped in dry-run (2026-12-19). qbit_manage's
+  dry-run never applies the `noHL` tag, so its share-limit step previews
+  nothing; the `Not Adding Tag (Dry-Run)` lines are the real removal list.
+  Turn dry-run off in steps, one PR each: (1) `QBT_DRY_RUN: "false"` with
+  `QBT_SHARE_LIMITS: "false"` — torrents only get tagged; check the `noHL`
+  torrents in qBittorrent's UI; (2) `QBT_SHARE_LIMITS: "true"`; (3)
+  `application.dry-run: false` in `janitorr/values.yaml`. After Janitorr's
+  first real season deletion, check in Sonarr that the series is still
+  monitored ("monitor new seasons" will read **All** — Janitorr's update
+  resets it). Leaving Soon libraries are built even in dry-run.
+- **Private tracker added:** give it a higher-priority `share_limits` group
+  in `qbit-manage/values.yaml` with that tracker's required seed time,
+  matched by a tracker tag; the 7-day `noHL` group is for public trackers.
+- **Janitorr's free-space check** reads `/data` (the NFS dataset). It must
+  show the 2 TiB quota, not the pool:
+  `kubectl -n media exec deploy/janitorr -- df -h /data`.
 - **Render test** before any values change:
   `devbox run -- bash apps/media/tests/render-test.sh`.
 
@@ -172,9 +224,8 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
   `http_jellyfin_pangolin` module back to expecting `200` + `Healthy`.
 - **Containers ship BusyBox `wget`:** no `-e`, and it cannot tunnel `https://`
   through a proxy — test the proxy with `http_proxy=… wget http://…`.
-- **Editing a registered `application.yaml`** (including
-  `infrastructure/cicd/argocd/application.yaml`) needs a re-`kubectl apply`;
-  Argo CD reads the Application spec from the live object, not git.
+- **Editing an `application.yaml`** used to need a re-`kubectl apply`; since
+  the root app-of-apps (2026-11-15) Application changes deploy on merge.
 - **Namespace labels** (`managedNamespaceMetadata` in
   `storage/application.yaml`): re-applying is not enough. Argo CD does not
   track the namespace, so nothing goes OutOfSync and auto-sync never runs;

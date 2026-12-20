@@ -1,0 +1,177 @@
+# Janitorr: deletes seasons and movies by age — counted from the last watch
+# by any user (janitorr-stats) or, if never watched, from the grab — after
+# showing them for 14 days in Jellyfin's "Leaving Soon" libraries. Deletes
+# through the Sonarr/Radarr APIs. Torrents are left to qbit_manage, which
+# removes them once nothing in the library links to them.
+# Design: docs/superpowers/specs/2026-12-19-media-subtitles-cleanup-design.md
+#
+# Values for bjw-s app-template (version in application.yaml; checked by
+# apps/media/tests/render-test.sh). No Service, route or probes: Janitorr is
+# a scheduler with no documented HTTP endpoint.
+defaultPodOptions:
+  securityContext:
+    fsGroup: 568
+    fsGroupChangePolicy: OnRootMismatch
+
+controllers:
+  janitorr:
+    strategy: Recreate
+    containers:
+      app:
+        image:
+          repository: ghcr.io/schaka/janitorr
+          tag: jvm-v2.2.2@sha256:eecb604b6307f4ba5674bec7e3fc142d7212361571a1a9dc1f39e0fd069a4434
+        # Secrets stay out of application.yml; Spring maps these env names
+        # onto clients.<x>.api-key / clients.jellyfin.password. The *arr keys
+        # are read from their own secrets — no copies.
+        env:
+          CLIENTS_SONARR_APIKEY:
+            valueFrom:
+              secretKeyRef: {name: sonarr-secret, key: SONARR__AUTH__APIKEY}
+          CLIENTS_RADARR_APIKEY:
+            valueFrom:
+              secretKeyRef: {name: radarr-secret, key: RADARR__AUTH__APIKEY}
+          CLIENTS_JELLYFIN_APIKEY:
+            valueFrom:
+              secretKeyRef: {name: janitorr-secret, key: JELLYFIN_API_KEY}
+          CLIENTS_JELLYFIN_PASSWORD:
+            valueFrom:
+              secretKeyRef: {name: janitorr-secret, key: JELLYFIN_PASSWORD}
+        resources:
+          requests:
+            cpu: 20m
+            memory: 192Mi
+          limits:
+            memory: 384Mi
+        securityContext:
+          runAsUser: 568
+          runAsGroup: 568
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+
+# Based on Janitorr v2.2.2's application-template.yml. Only the values the
+# design pins differ from it; unused clients are disabled.
+configMaps:
+  config:
+    data:
+      application.yml: |
+        logging:
+          level:
+            com.github.schaka: INFO
+          # No file logging: stdout only (read-only root filesystem).
+
+        file-system:
+          access: true
+          # Off on purpose: Janitorr's check skips deletion while the
+          # torrent's copy exists, but qbit_manage removes that torrent only
+          # after the library file is gone — with it on, nothing is ever
+          # deleted. qbit_manage is the seeding guard here.
+          validate-seeding: false
+          # Jellyfin mounts /data/media at the same path, so the symlinks
+          # Janitorr writes resolve identically there.
+          leaving-soon-dir: "/data/media/leaving-soon"
+          media-server-leaving-soon-dir: "/data/media/leaving-soon"
+          from-scratch: true
+          # The NFS media volume (2 TiB dataset quota), not the container root.
+          free-space-check-dir: "/data"
+
+        application:
+          dry-run: true
+          run-once: false
+          whole-tv-show: false
+          whole-show-seeding-check: false
+          leaving-soon: 14d
+          leaving-soon-threshold-offset-percent: 5
+          # Tag a series/movie in Sonarr/Radarr to keep it forever.
+          exclusion-tags:
+            - "janitorr_keep"
+          media-deletion:
+            enabled: true
+            # Free-disk % -> age. The 100 key always applies (free space is
+            # never above 100%); the lower ones tighten as the disk fills.
+            movie-expiration:
+              5: 15d
+              10: 30d
+              20: 60d
+              100: 90d
+            season-expiration:
+              5: 15d
+              10: 30d
+              20: 60d
+              100: 120d
+          tag-based-deletion:
+            enabled: false
+            minimum-free-disk-percent: 100
+            schedules: []
+          episode-deletion:
+            enabled: false
+            clean-older-seasons: false
+            tag: janitorr_daily
+            max-episodes: 10
+            max-age: 30d
+
+        clients:
+          default:
+            connect-timeout: 60s
+            read-timeout: 60s
+            level: NONE
+          sonarr:
+            enabled: true
+            url: "http://sonarr:8989"
+            # Ongoing shows stay in Sonarr when all their seasons expired, so
+            # new seasons still download (owner's decision, 2026-12-19).
+            delete-empty-shows: false
+            determine-age-by: MOST_RECENT
+            import-exclusions: false
+          radarr:
+            enabled: true
+            url: "http://radarr:7878"
+            # Removes the movie from Radarr. Safe while there are no import
+            # lists; with lists, switch to true (files only) to stop re-adds.
+            only-delete-files: false
+            determine-age-by: most_recent
+            import-exclusions: false
+          bazarr:
+            enabled: false
+          jellyfin:
+            enabled: true
+            url: "http://jellyfin:8096"
+            # Jellyfin admin (creating the Leaving Soon libraries needs it).
+            username: janitorr
+            delete: true
+            # Any user's favourite protects an item.
+            exclude-favorited: true
+            leaving-soon-tv: "Shows (Leaving Soon)"
+            leaving-soon-movies: "Movies (Leaving Soon)"
+            leaving-soon-type: MOVIES_AND_TV
+          emby:
+            enabled: false
+          jellyseerr:
+            enabled: false
+          jellystat:
+            enabled: false
+          streamystats:
+            enabled: false
+          janitorr-stats:
+            enabled: true
+            url: "http://janitorr-stats:8080"
+
+persistence:
+  config:
+    type: configMap
+    identifier: config
+    globalMounts:
+      - path: /config/application.yml
+        subPath: application.yml
+  # The whole media volume at the same path as Sonarr/Radarr/Jellyfin:
+  # Janitorr writes the Leaving Soon symlinks and checks free space here.
+  data:
+    existingClaim: media-data
+    globalMounts:
+      - path: /data
+  tmp:
+    type: emptyDir
+    globalMounts:
+      - path: /tmp
