@@ -52,7 +52,7 @@ or opened) with the repo's `renovate.json`, then checks the report:
 1. **Coverage:** every `<depName> <file>` line of `tests/renovate/expected-deps.txt`
    is detected in that file and looked up successfully (no `skipReason`, no lookup warnings).
 2. **No pre-releases:** no update onto a known pre-release *arr line (sonarr 5,
-   radarr 7.1, prowlarr 3.2, lidarr 3.2 and 4 as of 2026-12-13). This list is a dated
+   radarr 7.2, prowlarr 3.3, lidarr 3.2 and 4 as of 2026-12-30). This list is a dated
    fixture: when upstream makes a line stable, update it together with the cap
    in `renovate.json`.
 3. **Blocked majors:** no major update for `cloudnative-vectorchord` (Immich's Postgres).

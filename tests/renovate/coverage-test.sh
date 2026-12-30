@@ -127,14 +127,15 @@ while read -r want file; do
 done <"$HERE/expected-deps.txt"
 
 # --- 2. no pre-release *arr lines ---------------------------------------------
-# Dated fixture (checked 2026-12-13 against GitHub releases): these lines have
+# Dated fixture (checked 2026-12-30 against GitHub releases): these lines have
 # only pre-releases upstream, although the home-operations tags don't say so.
+# (prowlarr 3.3 does not exist yet; it stays blocked until it has a stable.)
 # When upstream promotes one to stable, move its prefix here and the cap in
 # renovate.json together.
 PRERELEASE_LINES=(
   "ghcr.io/home-operations/sonarr 5."
-  "ghcr.io/home-operations/radarr 7.1"
-  "ghcr.io/home-operations/prowlarr 3.2"
+  "ghcr.io/home-operations/radarr 7.2"
+  "ghcr.io/home-operations/prowlarr 3.3"
   "ghcr.io/home-operations/lidarr 3.2"
   "ghcr.io/home-operations/lidarr 4."
 )
