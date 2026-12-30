@@ -43,8 +43,8 @@ home-operations publishes tags for upstream pre-releases without marking them,
 so Renovate can't tell them apart. Two things guard against that:
 
 1. **Caps** in `renovate.json` (`allowedVersions`) hold each image below the
-   newest line that has only pre-releases upstream. As checked on 2026-12-13:
-   sonarr <5, radarr ≤7.0, prowlarr ≤3.1, lidarr <3.2 (3.2 and 4.0 are both
+   newest line that has only pre-releases upstream. As checked on 2026-12-30:
+   sonarr <5, radarr ≤7.1, prowlarr ≤3.2, lidarr <3.2 (3.2 and 4.0 are both
    pre-release).
 2. **Your review.** Upstream also ships pre-release builds *inside* stable lines
    (Radarr 7.0.3.10912 was a pre-release, 7.0.3.10918 stable), and those still
