@@ -69,7 +69,7 @@ published that build: Lidarr 3.1.6.5079 was stable upstream but never published 
 ## Other caps
 
 - `alpine/kubectl` stays on the cluster's Kubernetes minor (1.37). Move it when the cluster is upgraded.
-- `cloudnative-vectorchord` stays on Postgres 17 and VectorChord <2 (the range Immich v3.x accepts).
+- `cloudnative-vectorchord` stays on Postgres 17 and VectorChord <2 (Immich v4.0.1 accepts `>=0.4 <2`).
 - The `traefik` chart stays below 43: chart 43 ships Proxy 3.8, which needs Gateway API
   v1.7.0 CRDs, and the cluster has v1.5.1 (checked 2026-12-14). Check with
   `kubectl get crd gateways.gateway.networking.k8s.io -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}{"\n"}'`.

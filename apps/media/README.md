@@ -87,7 +87,7 @@ kubectl -n media exec deploy/qbittorrent -c app -- cat /etc/resolv.conf         
 kubectl -n media exec deploy/qbittorrent -c gluetun -- wget -qO- http://127.0.0.1:8000/v1/portforward   # {"port":N>0}
 kubectl -n media exec deploy/qbittorrent -c gluetun -- ip link del tun0 && \
   kubectl -n media exec deploy/qbittorrent -c app -- sh -c 'wget -T 5 -qO- https://ipinfo.io/ip || echo BLOCKED'
-kubectl -n media run cnp-test --rm -i --restart=Never --image=busybox:1.37 \
+kubectl -n media run cnp-test --rm -i --restart=Never --image=busybox:1.38 \
   --labels=app.kubernetes.io/name=qbittorrent -- sh -c 'wget -T 5 -qO- http://1.1.1.1 >/dev/null 2>&1 && echo LEAK || echo DROPPED'
 ```
 
@@ -123,15 +123,15 @@ Plus ipleak.net's torrent address detection magnet: only the Proton IP may appea
   Navidrome's first start — a missing `media/music` subPath would be created
   by the kubelet as root, which the NFS share squashes):
   ```bash
-  kubectl -n media run mkdirs --rm -i --restart=Never --image=busybox:1.37 \
-    --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.37","stdin":true,"command":["sh","-c","mkdir -p /data/torrents/music /data/media/music /data/backups/lidarr && stat -c \"%u:%g %n\" /data/torrents/music /data/media/music /data/backups/lidarr"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
+  kubectl -n media run mkdirs --rm -i --restart=Never --image=busybox:1.38 \
+    --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.38","stdin":true,"command":["sh","-c","mkdir -p /data/torrents/music /data/media/music /data/backups/lidarr && stat -c \"%u:%g %n\" /data/torrents/music /data/media/music /data/backups/lidarr"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
   # expect: 568:568 for all three
   ```
 - **Subtitle/cleanup directories** (once, before Bazarr's backups folder is
   set and before Janitorr's first run — same reason as above):
   ```bash
-  kubectl -n media run mkdirs --rm -i --restart=Never --image=busybox:1.37 \
-    --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.37","stdin":true,"command":["sh","-c","mkdir -p /data/backups/bazarr /data/media/leaving-soon && stat -c \"%u:%g %n\" /data/backups/bazarr /data/media/leaving-soon"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
+  kubectl -n media run mkdirs --rm -i --restart=Never --image=busybox:1.38 \
+    --overrides='{"spec":{"securityContext":{"runAsUser":568,"runAsGroup":568},"containers":[{"name":"t","image":"busybox:1.38","stdin":true,"command":["sh","-c","mkdir -p /data/backups/bazarr /data/media/leaving-soon && stat -c \"%u:%g %n\" /data/backups/bazarr /data/media/leaving-soon"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}],"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"media-data"}}]}}'
   # expect: 568:568 for both
   ```
 - **Lidarr:** download client qBittorrent `http://qbittorrent:8080`,

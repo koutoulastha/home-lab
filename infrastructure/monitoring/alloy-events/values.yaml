@@ -1,4 +1,4 @@
-# grafana/alloy 1.12.1 (Alloy v1.19.2). Kubernetes Events only.
+# grafana/alloy (version in application.yaml). Kubernetes Events only.
 #
 # WHY THIS IS A SEPARATE APPLICATION FROM `alloy`:
 # loki.source.kubernetes_events consumes a single cluster-wide API stream, not

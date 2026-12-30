@@ -1,5 +1,5 @@
-# Prowlarr. Values for bjw-s app-template 5.2.1 (checked by
-# apps/media/tests/render-test.sh). Same shape as prowlarr/values.yaml, except /data (below).
+# Prowlarr. Values for bjw-s app-template (version in application.yaml; checked by
+# apps/media/tests/render-test.sh). Same shape as sonarr/values.yaml, except /data (below).
 defaultPodOptions:
   securityContext:
     fsGroup: 568

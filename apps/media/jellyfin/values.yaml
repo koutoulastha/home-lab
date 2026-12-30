@@ -1,4 +1,4 @@
-# Jellyfin 12.1. Values for bjw-s app-template 5.2.1 (checked by
+# Jellyfin. Values for bjw-s app-template (version in application.yaml; checked by
 # apps/media/tests/render-test.sh). Direct play, CPU-only transcoding — no
 # GPU is passed through to the Talos VMs.
 defaultPodOptions:

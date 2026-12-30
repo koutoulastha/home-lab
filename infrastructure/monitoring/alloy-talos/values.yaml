@@ -1,4 +1,4 @@
-# grafana/alloy 1.12.1 (Alloy v1.19.2). Talos node service and kernel logs.
+# grafana/alloy (version in application.yaml). Talos node service and kernel logs.
 #
 # WHY THIS IS A SEPARATE APPLICATION FROM `alloy`:
 # otelcol.receiver.tcplog is an EXPERIMENTAL component, and Alloy gates

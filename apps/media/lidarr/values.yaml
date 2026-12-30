@@ -1,4 +1,4 @@
-# Lidarr. Values for bjw-s app-template 5.2.1 (checked by
+# Lidarr. Values for bjw-s app-template (version in application.yaml; checked by
 # apps/media/tests/render-test.sh). Same shape as Sonarr/Radarr.
 defaultPodOptions:
   securityContext:

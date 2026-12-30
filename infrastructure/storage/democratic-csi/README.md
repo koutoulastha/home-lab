@@ -136,12 +136,10 @@ named volume.
 → `democratic-csi-nfs`. Do not apply the CSI releases before the Talos
 extensions (iSCSI) and the sealed secrets exist.
 
-Each release must be registered with ArgoCD once — this repo has no app-of-apps,
-so committing `application.yaml` deploys nothing:
+The root Application (`infrastructure/cicd/argocd/root.yaml`) registers both
+releases from `main`, so there is nothing to apply by hand. Check they exist:
 
 ```bash
-kubectl apply -f infrastructure/storage/democratic-csi/iscsi/application.yaml
-kubectl apply -f infrastructure/storage/democratic-csi/nfs/application.yaml
 kubectl -n argocd get applications | grep democratic   # both should be listed
 ```
 
@@ -158,7 +156,7 @@ Symptoms map to causes fairly cleanly — work from the PVC outward.
 | Symptom | Cause |
 |---|---|
 | PVC `Pending`, `ProvisioningFailed ... 422 Portal/Initiator not found in database` | TrueNAS iSCSI Portal / Initiator Group missing or IDs don't match the config |
-| PVC `Pending`, `storageclass "truenas-nfs" not found`, no NFS pods | The Application was never registered — `kubectl apply -f nfs/application.yaml` |
+| PVC `Pending`, `storageclass "truenas-nfs" not found`, no NFS pods | The `democratic-csi-nfs` Application is missing or not synced — check that the root lists it: `kubectl -n argocd get application root democratic-csi-nfs` |
 | PVC `Bound`, pod stuck `ContainerCreating`, `driver org.democratic-csi.iscsi not found in the list of registered CSI drivers` | Node plugin isn't running. Check `kubectl -n democratic-csi get ds` — if desired > 0 but current is 0, the namespace lost its `privileged` PodSecurity label |
 | Node DaemonSet pods never created, `FailedCreate ... violates PodSecurity "baseline:latest"` | Same as above. Confirm with `kubectl get ns democratic-csi -o jsonpath='{.metadata.labels}'` |
 | `FailedMount` with an `iscsiadm` / login error | Talos `iscsi-tools` extension missing on that node, or the node can't reach TrueNAS on `:3260` |

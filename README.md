@@ -37,6 +37,10 @@ infrastructure/
   monitoring/
     kube-prometheus-stack/  # Prometheus + Alertmanager + Grafana + exporters
     blackbox-exporter/      # uptime probes, incl. the Pangolin public-edge probe
+    loki/                   # log storage
+    alloy*/                 # log collectors: pods, events, TrueNAS syslog, Talos
+    pve-exporter/           # Proxmox metrics
+    truenas-exporter/       # TrueNAS metrics
   networking/
     cilium/               # CNI, L2 announcements, LB IP pool
     traefik/              # ingress via Gateway API
@@ -49,7 +53,10 @@ apps/
   openspeedtest/
   pangolin-newt/          # Pangolin tunnel agent
   immich/                 # photos; db/ is a separate, never-pruned Application
+  media/                  # qBittorrent, *arr, Jellyfin, Navidrome… (see its README)
+docs/dependency-updates.md  # Renovate runbook
 docs/superpowers/         # design specs + implementation plans
+tests/                    # render, root-app and Renovate coverage tests
 old/                      # pre-Kubernetes docker-compose setup
 .talos/, .kube/           # Talos (Omni) and kube contexts — no credentials, auth is OIDC/exec
 ```

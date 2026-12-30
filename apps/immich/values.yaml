@@ -1,4 +1,4 @@
-# Immich chart 0.12.0. Values not set here come from the chart's own
+# Immich chart (version in application.yaml). Values not set here come from the chart's own
 # values.yaml — notably REDIS_HOSTNAME and IMMICH_MACHINE_LEARNING_URL, which
 # are already wired correctly and are deliberately not repeated. The chart's
 # nginx-flavoured ingress also stays at its default (disabled); ingress here is

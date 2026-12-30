@@ -1,4 +1,4 @@
-# Navidrome. Values for bjw-s app-template 5.2.1 (checked by
+# Navidrome. Values for bjw-s app-template (version in application.yaml; checked by
 # apps/media/tests/render-test.sh). Public via Pangolin with SSO OFF, so
 # Navidrome's own login is the only gate; networkpolicy.yaml confines it.
 defaultPodOptions:

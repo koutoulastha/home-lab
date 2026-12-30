@@ -1,6 +1,6 @@
 # qBittorrent with a gluetun (Proton VPN, WireGuard) sidecar. Values for
-# bjw-s app-template 5.2.1 — keys checked against that chart version's
-# templates by apps/media/tests/render-test.sh, not assumed.
+# bjw-s app-template (version in application.yaml) — keys checked against that
+# chart version's templates by apps/media/tests/render-test.sh, not assumed.
 #
 # Three layers keep torrent traffic off the home IP:
 #   1. gluetun's firewall (in-pod iptables kill switch),

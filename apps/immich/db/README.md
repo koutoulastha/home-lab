@@ -184,7 +184,7 @@ ls -lh ~/immich-db-<YYYYMMDD>.dump                               # non-zero, pla
 devbox run -- pg_restore -f /dev/null ~/immich-db-<YYYYMMDD>.dump && echo DUMP OK
 #   expect "DUMP OK" and no errors: the whole archive you're keeping reads and restores
 devbox run -- pg_restore -l ~/immich-db-<YYYYMMDD>.dump | grep -c 'TABLE DATA'
-#   expect a number > 0 (66 on 2026-11-15)
+#   expect a number > 0 (88 on 2026-12-30)
 ```
 
 This checks the file you keep, locally, with devbox's Postgres 17 client (it

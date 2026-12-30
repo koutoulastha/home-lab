@@ -1,4 +1,4 @@
-# grafana/loki 7.3.0 (Loki 3.6.11).
+# grafana/loki (version in application.yaml).
 #
 # The chart's defaults target a scaled-out cloud deployment: SimpleScalable
 # across nine pods, S3 storage, replication factor 3, multi-tenancy on, and
