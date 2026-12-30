@@ -1,4 +1,4 @@
-# prometheus-blackbox-exporter 11.17.2 (blackbox_exporter v0.28.0).
+# prometheus-blackbox-exporter (version in application.yaml).
 #
 # Predictable Service name. Without this the chart derives
 # blackbox-exporter-prometheus-blackbox-exporter, which every Probe below

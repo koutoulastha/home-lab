@@ -1,4 +1,4 @@
-# Sonarr. Values for bjw-s app-template 5.2.1 (checked by
+# Sonarr. Values for bjw-s app-template (version in application.yaml; checked by
 # apps/media/tests/render-test.sh). Radarr and Prowlarr are the same shape.
 defaultPodOptions:
   securityContext:

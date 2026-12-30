@@ -1,4 +1,4 @@
-# kube-prometheus-stack 88.6.1 (Prometheus Operator v0.93.1).
+# kube-prometheus-stack (version in application.yaml).
 #
 # Chart CRDs are far past the 262144-byte last-applied-configuration annotation
 # that client-side apply writes, exactly like the CNPG Cluster CRD. The

@@ -1,4 +1,4 @@
-# grafana/alloy 1.12.1 (Alloy v1.19.2). Pod log collection.
+# grafana/alloy (version in application.yaml). Pod log collection.
 #
 # This instance stays at the default `generally-available` stability level and
 # uses no hostNetwork. The Talos receivers need both loosened, which is exactly

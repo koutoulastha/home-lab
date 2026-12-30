@@ -85,7 +85,7 @@
       "groupName": "alloy"
     },
     {
-      "description": "Immich Postgres: stay on Postgres 17 (a major needs a dump/restore; raise the 17 only as a planned migration). Immich accepts VectorChord >=0.3 <2 (server/src/constants.ts); raise that cap only when an Immich release says so.",
+      "description": "Immich Postgres: stay on Postgres 17 (a major needs a dump/restore; raise the 17 only as a planned migration). Immich v4.0.1 accepts VectorChord >=0.4 <2 (server/src/constants.ts); raise that cap only when an Immich release says so.",
       "matchPackageNames": [
         "ghcr.io/tensorchord/cloudnative-vectorchord"
       ],

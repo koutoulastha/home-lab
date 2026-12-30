@@ -1,6 +1,6 @@
 # FlareSolverr: a headless Chrome that Prowlarr hands Cloudflare-protected
-# indexer requests to. Values for bjw-s app-template 5.2.1 (checked by
-# apps/media/tests/render-test.sh).
+# indexer requests to. Values for bjw-s app-template (version in
+# application.yaml; checked by apps/media/tests/render-test.sh).
 #
 # Its traffic leaves through gluetun's HTTP proxy in the qbittorrent pod, so
 # it exits via Proton like Prowlarr's own. Prowlarr sends its global proxy
